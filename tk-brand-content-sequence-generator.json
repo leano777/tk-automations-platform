@@ -1,0 +1,73 @@
+{
+  "name": "TK Brand Content Sequence (Starter)",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "tk-content-request",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Content Request Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [260, 300],
+      "notes": "Send POST JSON: { topic, contentType, platform }",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const { topic, contentType, platform } = $json; return [{ json: { ok: true, message: 'Webhook received', topic, contentType, platform } }];"
+      },
+      "id": "2",
+      "name": "Prepare Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 300],
+      "notes": "This is a placeholder. Replace with your analysis/generation nodes after import.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "responseBody": "={{$json}}",
+        "responseCode": 200,
+        "options": {}
+      },
+      "id": "3",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [820, 300],
+      "notes": "Returns the processed payload so you can verify the workflow works",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Content Request Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "staticData": {}
+}
