@@ -1,0 +1,467 @@
+{
+  "name": "TK Formatting & Scheduling - Production",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "operation": "select",
+        "table": "approvals",
+        "where": {
+          "conditions": [
+            {
+              "column": "approval_status",
+              "condition": "equal",
+              "value": "approved"
+            },
+            {
+              "column": "processed_at",
+              "condition": "isNull"
+            }
+          ]
+        },
+        "sort": {
+          "field": "approved_at",
+          "direction": "ASC"
+        },
+        "limit": 10
+      },
+      "id": "postgres1",
+      "name": "Check for Approved Content",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [260, 400],
+      "notes": "Polls for records in approvals table where status = approved and not yet processed",
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "table": "content",
+        "where": {
+          "conditions": [
+            {
+              "column": "id",
+              "condition": "equal",
+              "value": "={{ $json.content_id }}"
+            }
+          ]
+        }
+      },
+      "id": "getContent1",
+      "name": "Get Content Details",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [540, 400],
+      "notes": "Retrieves the approved content details from content table",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and prepare content data for formatting\nconst approvalData = $('Check for Approved Content').first().json;\nconst contentData = $json;\n\n// Parse metadata to get platform information\nconst metadata = typeof contentData.metadata === 'string' \n  ? JSON.parse(contentData.metadata) \n  : contentData.metadata;\n\nconst platform = metadata?.platform || 'instagram';\nconst topic = contentData.title;\nconst content = contentData.content_text;\n\n// Prepare data structure for TK Content Formatter\nconst formatterInput = {\n  content: content,\n  platform: platform,\n  topic: topic,\n  request_id: contentData.request_id,\n  content_id: contentData.id,\n  approval_id: approvalData.id,\n  approved_by: approvalData.approver_email,\n  approved_at: approvalData.approved_at\n};\n\nreturn [{ json: formatterInput }];"
+        },
+        "id": "prepareFormatter1",
+        "name": "Prepare for TK Content Formatter",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [820, 400],
+        "notes": "Prepares content data for the TK Content Formatter node"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// TK Content Formatter - Enhanced version from existing workflow\nfunction formatForInstagram(content, topic) {\n  const slides = content.split('\\n\\n').filter(p => p.trim());\n  const formatted = {\n    platform: 'instagram',\n    format: 'carousel',\n    slides: [],\n    hashtags: ['#tradekeep', '#tradingmemes', '#tradingpsychology', '#riskmanagement', '#tradingdiscipline']\n  };\n  \n  // Slide 1: Hook\n  formatted.slides.push({\n    slideNumber: 1,\n    type: 'hook',\n    content: slides[0] || content.substring(0, 200) + '...',\n    design: 'Bold text on TK branded background'\n  });\n  \n  // Middle slides: Development\n  for (let i = 1; i < Math.min(slides.length, 6); i++) {\n    formatted.slides.push({\n      slideNumber: i + 1,\n      type: 'development',\n      content: slides[i],\n      design: 'Clean text layout with TK branding'\n    });\n  }\n  \n  // Final slide: CTA\n  formatted.slides.push({\n    slideNumber: formatted.slides.length + 1,\n    type: 'cta',\n    content: 'Follow @tradekeep for daily trading psychology insights.\\n\\nWhat resonates most with your trading journey?',\n    design: 'TK logo and call-to-action'\n  });\n  \n  return formatted;\n}\n\nfunction formatForTwitter(content, topic) {\n  const tweets = [];\n  const maxLength = 280;\n  const sentences = content.split('. ');\n  let currentTweet = '';\n  let tweetNumber = 1;\n  \n  sentences.forEach(sentence => {\n    if ((currentTweet + sentence).length < maxLength - 10) {\n      currentTweet += sentence + '. ';\n    } else {\n      if (currentTweet) {\n        tweets.push({\n          tweetNumber,\n          content: currentTweet.trim() + ` (${tweetNumber}/${Math.ceil(sentences.length / 2)})`,\n          hashtags: tweetNumber === 1 ? ['#tradekeep', '#tradingpsychology'] : []\n        });\n        tweetNumber++;\n      }\n      currentTweet = sentence + '. ';\n    }\n  });\n  \n  if (currentTweet) {\n    tweets.push({\n      tweetNumber,\n      content: currentTweet.trim() + ` (${tweetNumber}/${tweetNumber})`,\n      hashtags: ['#tradekeep']\n    });\n  }\n  \n  return {\n    platform: 'twitter',\n    format: 'thread',\n    tweets\n  };\n}\n\nfunction formatForLinkedIn(content, topic) {\n  return {\n    platform: 'linkedin',\n    format: 'post',\n    content: content,\n    professionalTone: true,\n    hashtags: ['#Trading', '#Finance', '#ProfessionalDevelopment', '#TradingPsychology', '#Tradekeep']\n  };\n}\n\n// Calculate smart scheduling time (next available slot)\nfunction calculateScheduledTime(platform) {\n  const now = new Date();\n  const optimal_times = {\n    instagram: [9, 12, 15, 18], // 9AM, 12PM, 3PM, 6PM\n    twitter: [8, 11, 14, 17, 20], // 8AM, 11AM, 2PM, 5PM, 8PM\n    linkedin: [8, 12, 17] // 8AM, 12PM, 5PM\n  };\n  \n  const times = optimal_times[platform] || optimal_times['instagram'];\n  const currentHour = now.getHours();\n  \n  // Find next available time slot\n  let nextHour = times.find(hour => hour > currentHour);\n  let scheduledDate = new Date(now);\n  \n  if (!nextHour) {\n    // No more slots today, schedule for tomorrow's first slot\n    nextHour = times[0];\n    scheduledDate.setDate(scheduledDate.getDate() + 1);\n  }\n  \n  scheduledDate.setHours(nextHour, 0, 0, 0); // Set to the hour, 0 minutes, 0 seconds\n  \n  return scheduledDate.toISOString();\n}\n\nconst { content, platform, topic } = $json;\n\n// Format content for the specific platform\nlet formattedContent;\nswitch (platform.toLowerCase()) {\n  case 'instagram':\n    formattedContent = formatForInstagram(content, topic);\n    break;\n  case 'twitter':\n    formattedContent = formatForTwitter(content, topic);\n    break;\n  case 'linkedin':\n    formattedContent = formatForLinkedIn(content, topic);\n    break;\n  default:\n    formattedContent = formatForInstagram(content, topic);\n}\n\n// Calculate scheduled time\nconst scheduled_at = calculateScheduledTime(platform);\n\nreturn [{ json: { ...$json, formattedContent, scheduled_at } }];"
+        },
+        "id": "tkFormatter1",
+        "name": "TK Content Formatter",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [1100, 400],
+        "notes": "The existing TK Content Formatter node - formats content for platform-specific publishing"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "content",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "request_id": "={{ $json.request_id }}_formatted",
+            "content_type": "formatted_{{ $json.platform }}",
+            "title": "{{ $json.topic }} - Formatted for {{ $json.platform }}",
+            "content_text": "{{ $json.content }}",
+            "content_html": "{{ JSON.stringify($json.formattedContent) }}",
+            "metadata": "{{ JSON.stringify({ platform: $json.platform, original_content_id: $json.content_id, scheduled_at: $json.scheduled_at, formatting_completed: true }) }}",
+            "ai_model_used": "tk-content-formatter",
+            "quality_score": 10,
+            "is_final": true,
+            "scheduled_at": "{{ $json.scheduled_at }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "insertFormatted1",
+      "name": "Insert Formatted Content",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1380, 400],
+      "notes": "Inserts formatted payload into content table with scheduled_at timestamp",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "leftValue": "={{ $json.platform }}",
+              "operation": "equal",
+              "rightValue": "instagram"
+            }
+          ]
+        }
+      },
+      "id": "platformRouter1",
+      "name": "Platform Router",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1660, 400],
+      "notes": "Routes to appropriate platform-specific publishing node"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "leftValue": "={{ $json.platform }}",
+              "operation": "equal",
+              "rightValue": "twitter"
+            }
+          ]
+        }
+      },
+      "id": "platformRouter2",
+      "name": "Twitter Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1940, 520],
+      "notes": "Checks if platform is Twitter for routing"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Instagram Publishing via Meta Business API\n// This is a placeholder for the actual Instagram API call\n// You would replace this with the actual Instagram Business API node\n\nconst formattedContent = $json.formattedContent;\nconst scheduledTime = $json.scheduled_at;\n\n// Simulate Instagram API response\nconst instagramResponse = {\n  platform: 'instagram',\n  post_id: 'ig_' + Date.now(),\n  status: 'scheduled',\n  scheduled_at: scheduledTime,\n  message: 'Content scheduled for Instagram publication',\n  carousel_id: 'carousel_' + Date.now(),\n  slides_count: formattedContent.slides?.length || 1\n};\n\n// In production, you would use the actual Instagram Business API node:\n// - Create media objects for each slide\n// - Create carousel container\n// - Schedule the post\n// - Return the actual post IDs\n\nreturn [{ json: { ...$json, publishing_result: instagramResponse } }];"
+        },
+        "id": "instagramPublish1",
+        "name": "Publish to Instagram",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [1940, 280],
+        "notes": "Instagram Business API publishing - Replace with actual Meta Business API node in production"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Twitter Publishing via Twitter API v2\n// This is a placeholder for the actual Twitter API call\n// You would replace this with the actual Twitter API node\n\nconst formattedContent = $json.formattedContent;\nconst scheduledTime = $json.scheduled_at;\n\n// Simulate Twitter API response for thread\nconst twitterResponse = {\n  platform: 'twitter',\n  thread_id: 'twitter_thread_' + Date.now(),\n  tweet_ids: formattedContent.tweets?.map((_, i) => `tweet_${Date.now()}_${i}`) || [],\n  status: 'scheduled',\n  scheduled_at: scheduledTime,\n  message: 'Twitter thread scheduled for publication',\n  tweet_count: formattedContent.tweets?.length || 1\n};\n\n// In production, you would use the actual Twitter API v2 node:\n// - Create each tweet in the thread\n// - Link them as replies\n// - Schedule the thread\n// - Return the actual tweet IDs\n\nreturn [{ json: { ...$json, publishing_result: twitterResponse } }];"
+        },
+        "id": "twitterPublish1",
+        "name": "Publish to Twitter",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [2220, 520],
+        "notes": "Twitter API v2 publishing - Replace with actual Twitter API node in production"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// LinkedIn Publishing via LinkedIn API\n// This is a placeholder for the actual LinkedIn API call\n// You would replace this with the actual LinkedIn API node\n\nconst formattedContent = $json.formattedContent;\nconst scheduledTime = $json.scheduled_at;\n\n// Simulate LinkedIn API response\nconst linkedinResponse = {\n  platform: 'linkedin',\n  post_id: 'linkedin_' + Date.now(),\n  status: 'scheduled',\n  scheduled_at: scheduledTime,\n  message: 'Content scheduled for LinkedIn publication',\n  urn: 'urn:li:share:' + Date.now()\n};\n\n// In production, you would use the actual LinkedIn API node:\n// - Format content for LinkedIn's professional audience\n// - Create the post with appropriate visibility\n// - Schedule the publication\n// - Return the actual post URN/ID\n\nreturn [{ json: { ...$json, publishing_result: linkedinResponse } }];"
+        },
+        "id": "linkedinPublish1",
+        "name": "Publish to LinkedIn",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [2220, 760],
+        "notes": "LinkedIn API publishing - Replace with actual LinkedIn API node in production"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "publishing_logs",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "content_id": "={{ $('Insert Formatted Content').item.json.id }}",
+            "platform": "={{ $json.platform }}",
+            "post_id": "={{ $json.publishing_result.post_id || $json.publishing_result.thread_id }}",
+            "status": "scheduled",
+            "scheduled_at": "={{ $json.scheduled_at }}",
+            "metadata": "={{ JSON.stringify($json.publishing_result) }}",
+            "attempt_count": 1,
+            "created_at": "{{ new Date().toISOString() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "logPublishing1",
+      "name": "Log Publishing Activity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2500, 400],
+      "notes": "Logs publishing activity to publishing_logs table with post IDs",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "publishing_logs",
+        "updateKey": {
+          "column": "id",
+          "value": "={{ $('Log Publishing Activity').item.json.id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "status": "published",
+            "published_at": "{{ new Date().toISOString() }}",
+            "success": true
+          }
+        },
+        "options": {}
+      },
+      "id": "updateStatus1",
+      "name": "Update Status to Published",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2780, 400],
+      "notes": "Updates publishing_logs status to 'published' after successful API calls",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "approvals",
+        "updateKey": {
+          "column": "id",
+          "value": "={{ $json.approval_id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "processed_at": "{{ new Date().toISOString() }}",
+            "processing_status": "completed",
+            "published_content_id": "={{ $('Insert Formatted Content').item.json.id }}",
+            "publishing_log_id": "={{ $('Log Publishing Activity').item.json.id }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "markProcessed1",
+      "name": "Mark Approval as Processed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [3060, 400],
+      "notes": "Marks the approval record as processed to prevent reprocessing",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Check for Approved Content": {
+      "main": [
+        [
+          {
+            "node": "Get Content Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Content Details": {
+      "main": [
+        [
+          {
+            "node": "Prepare for TK Content Formatter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare for TK Content Formatter": {
+      "main": [
+        [
+          {
+            "node": "TK Content Formatter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TK Content Formatter": {
+      "main": [
+        [
+          {
+            "node": "Insert Formatted Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Formatted Content": {
+      "main": [
+        [
+          {
+            "node": "Platform Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Platform Router": {
+      "main": [
+        [
+          {
+            "node": "Publish to Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Twitter Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twitter Check": {
+      "main": [
+        [
+          {
+            "node": "Publish to Twitter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Publish to LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish to Instagram": {
+      "main": [
+        [
+          {
+            "node": "Log Publishing Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish to Twitter": {
+      "main": [
+        [
+          {
+            "node": "Log Publishing Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish to LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Log Publishing Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Publishing Activity": {
+      "main": [
+        [
+          {
+            "node": "Update Status to Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status to Published": {
+      "main": [
+        [
+          {
+            "node": "Mark Approval as Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": {},
+  "meta": {
+    "instanceId": "your-n8n-instance-id"
+  },
+  "tags": [
+    {
+      "createdAt": "2024-12-19T10:00:00.000Z",
+      "updatedAt": "2024-12-19T10:00:00.000Z",
+      "id": "formatting-scheduling",
+      "name": "formatting-scheduling"
+    }
+  ]
+}

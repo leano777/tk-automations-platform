@@ -1,97 +1,59 @@
-# n8n and Node.js
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-package-lock.json
-yarn.lock
+# Railway N8N Deployment - Git Ignore
 
-# Environment variables and secrets
+# Environment and secrets
 .env
 .env.local
 .env.production
 .env.staging
-*.key
-*.pem
-*.p12
-*.pfx
+*.env
 
-# n8n specific
+# N8N data
 .n8n/
-n8n-data/
-backup/
-temp/
+n8n_data/
+workflows/.n8n/
 
-# Database files
-*.db
-*.sqlite
-*.sqlite3
+# Database backups and migration data
+migration-backup/
+*.sql
+*.backup
+*.dump
 
 # Logs
-logs/
 *.log
-log/
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
-# Docker
-docker-compose.override.yml
-.docker/
+# Railway
+.railway/
 
-# IDE and editor files
+# Node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
-.DS_Store
-Thumbs.db
-
-# Build and dist directories
-dist/
-build/
-out/
 
 # Temporary files
-tmp/
-temp/
 *.tmp
 *.temp
+temp/
+tmp/
+
+# Docker (keeping for reference but not needed for Railway)
+# docker-compose.override.yml
 
 # Backup files
 *.bak
 *.backup
 *~
-
-# OS generated files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# Windows
-*.exe
-*.msi
-
-# SSL certificates (should be managed separately)
-*.crt
-*.cert
-*.ca
-ssl/
-certs/
-
-# Local development overrides
-local.json
-development.json
-
-# Test files that shouldn't be committed
-test-data/
-mock-data/
-*.test.json
-
-# Personal notes
-notes.txt
-TODO.txt
-NOTES.md
-personal/

@@ -1,0 +1,59 @@
+# Railway N8N Deployment - Git Ignore
+
+# Environment and secrets
+.env
+.env.local
+.env.production
+.env.staging
+*.env
+
+# N8N data
+.n8n/
+n8n_data/
+workflows/.n8n/
+
+# Database backups and migration data
+migration-backup/
+*.sql
+*.backup
+*.dump
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Railway
+.railway/
+
+# Node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary files
+*.tmp
+*.temp
+temp/
+tmp/
+
+# Docker (keeping for reference but not needed for Railway)
+# docker-compose.override.yml
+
+# Backup files
+*.bak
+*.backup
+*~

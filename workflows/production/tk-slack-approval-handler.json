@@ -1,0 +1,390 @@
+{
+  "name": "TK Slack Approval Button Handler - Production",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "slack-approval-callback",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook1",
+      "name": "Slack Button Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [260, 400],
+      "notes": "Receives callbacks from Slack approval buttons",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Slack button callback payload\nconst payload = $json.payload ? JSON.parse($json.payload) : $json;\n\n// Extract action data from the button value\nconst actionData = JSON.parse(payload.actions[0].value);\nconst action = actionData.action; // 'approve' or 'regenerate'\nconst user = payload.user;\nconst channel = payload.channel;\nconst message_ts = payload.message.ts;\n\n// Prepare callback data\nconst callbackData = {\n  action: action,\n  approval_id: actionData.approval_id,\n  request_id: actionData.request_id,\n  user_id: user.id,\n  user_name: user.name,\n  user_email: user.email || `${user.name}@tradekeep.com`,\n  channel_id: channel.id,\n  message_ts: message_ts,\n  timestamp: new Date().toISOString(),\n  action_data: actionData\n};\n\nreturn [{ json: callbackData }];"
+      },
+      "id": "parseCallback1",
+      "name": "Parse Slack Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 400],
+      "notes": "Parses Slack button callback and extracts action data"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "operation": "equal",
+              "rightValue": "approve"
+            }
+          ]
+        }
+      },
+      "id": "if1",
+      "name": "Action Router",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [820, 400],
+      "notes": "Routes to approval or regeneration flow based on action"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "approvals",
+        "updateKey": {
+          "column": "approval_token",
+          "value": "={{ $json.approval_id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "approval_status": "approved",
+            "approver_id": "={{ $json.user_id }}",
+            "approver_email": "={{ $json.user_email }}",
+            "comments": "Manually approved via Slack by {{ $json.user_name }}",
+            "approved_at": "{{ new Date().toISOString() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "dbApproveUpdate1",
+      "name": "Update Approval Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1100, 280],
+      "notes": "Updates approval record to 'approved' status",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "content",
+        "updateKey": {
+          "column": "request_id",
+          "value": "={{ $json.request_id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "is_final": true
+          }
+        },
+        "options": {}
+      },
+      "id": "dbContentUpdate1",
+      "name": "Mark Content as Final",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1380, 280],
+      "notes": "Marks content as final and ready for publishing",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": "={{ $json.channel_id }}",
+        "text": "✅ Content Approved by {{ $json.user_name }}",
+        "messageType": "update",
+        "ts": "={{ $json.message_ts }}",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "blocks",
+              "blocks": "[{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"✅ *Content Approved*\\n\\nThis content has been manually approved by {{ $json.user_name }} and is now ready for publishing.\"}}]"
+            }
+          ]
+        },
+        "otherOptions": {}
+      },
+      "id": "slackUpdate1",
+      "name": "Update Slack Message - Approved",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1660, 280],
+      "notes": "Updates original Slack message to show approval",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "slack-oauth-creds",
+          "name": "Slack OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare regeneration webhook call to original content generation workflow\nconst { action_data } = $json;\n\n// Build regeneration request with feedback\nconst regenerationRequest = {\n  topic: action_data.original_topic,\n  contentType: action_data.content_type,\n  platform: action_data.platform,\n  urgency: 'revision', // Special urgency flag for revisions\n  revision_context: {\n    is_revision: true,\n    original_request_id: action_data.request_id,\n    approval_id: action_data.approval_id,\n    feedback: action_data.feedback,\n    revision_reason: 'Manual regeneration requested via Slack',\n    revised_by: $json.user_name,\n    revised_at: $json.timestamp\n  }\n};\n\nreturn [{ json: { regeneration_request: regenerationRequest, callback_data: $json } }];"
+      },
+      "id": "prepareRegen1",
+      "name": "Prepare Regeneration Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 520],
+      "notes": "Prepares request for content regeneration with feedback"
+    },
+    {
+      "parameters": {
+        "url": "https://your-n8n-instance.com/webhook/tk-content-request",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify($json.regeneration_request) }}",
+        "options": {}
+      },
+      "id": "triggerRegen1",
+      "name": "Trigger Content Regeneration",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1380, 520],
+      "notes": "Calls the original content generation workflow with revision context"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "approvals",
+        "updateKey": {
+          "column": "approval_token",
+          "value": "={{ $json.callback_data.approval_id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "approval_status": "regeneration_requested",
+            "approver_id": "={{ $json.callback_data.user_id }}",
+            "approver_email": "={{ $json.callback_data.user_email }}",
+            "comments": "Regeneration requested via Slack by {{ $json.callback_data.user_name }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "dbRegenUpdate1",
+      "name": "Update Approval - Regeneration",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1660, 520],
+      "notes": "Updates approval record to show regeneration was requested",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": "={{ $json.callback_data.channel_id }}",
+        "text": "🔄 Content Regeneration Requested by {{ $json.callback_data.user_name }}",
+        "messageType": "update",
+        "ts": "={{ $json.callback_data.message_ts }}",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "blocks",
+              "blocks": "[{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"🔄 *Content Regeneration Requested*\\n\\n{{ $json.callback_data.user_name }} has requested content regeneration. A new version is being generated with the provided feedback.\\n\\nYou'll receive a new approval request once the content is regenerated.\"}}]"
+            }
+          ]
+        },
+        "otherOptions": {}
+      },
+      "id": "slackUpdate2",
+      "name": "Update Slack Message - Regenerating",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1940, 520],
+      "notes": "Updates original Slack message to show regeneration in progress",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "slack-oauth-creds",
+          "name": "Slack OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ { success: true, action: 'approved', message: 'Content approved and ready for publishing', approval_updated: true } }}",
+        "responseCode": 200,
+        "options": {}
+      },
+      "id": "respond1",
+      "name": "Approval Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1940, 280],
+      "notes": "Returns success response for approval action"
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ { success: true, action: 'regeneration_requested', message: 'Content regeneration initiated', regeneration_triggered: true } }}",
+        "responseCode": 200,
+        "options": {}
+      },
+      "id": "respond2",
+      "name": "Regeneration Response", 
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2220, 520],
+      "notes": "Returns success response for regeneration action"
+    }
+  ],
+  "connections": {
+    "Slack Button Callback": {
+      "main": [
+        [
+          {
+            "node": "Parse Slack Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Slack Callback": {
+      "main": [
+        [
+          {
+            "node": "Action Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action Router": {
+      "main": [
+        [
+          {
+            "node": "Update Approval Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Regeneration Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Approval Status": {
+      "main": [
+        [
+          {
+            "node": "Mark Content as Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Content as Final": {
+      "main": [
+        [
+          {
+            "node": "Update Slack Message - Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Slack Message - Approved": {
+      "main": [
+        [
+          {
+            "node": "Approval Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Regeneration Request": {
+      "main": [
+        [
+          {
+            "node": "Trigger Content Regeneration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Content Regeneration": {
+      "main": [
+        [
+          {
+            "node": "Update Approval - Regeneration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Approval - Regeneration": {
+      "main": [
+        [
+          {
+            "node": "Update Slack Message - Regenerating",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Slack Message - Regenerating": {
+      "main": [
+        [
+          {
+            "node": "Regeneration Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "staticData": {}
+}

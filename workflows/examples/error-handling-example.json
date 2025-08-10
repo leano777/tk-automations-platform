@@ -1,0 +1,219 @@
+{
+  "name": "Error Handling Example - TK Brand Content Generator with Global Error Handling",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "error-handling-demo",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook1",
+      "name": "Request Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [260, 400],
+      "notes": "Entry point for testing error handling"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Global Error Handling Wrapper - Initialize Context\nconst crypto = require('crypto');\nconst request_id = crypto.randomUUID();\nconst execution_id = $executionId;\nconst workflow_id = $workflow.id;\nconst workflow_name = $workflow.name;\n\n// Prepare context for error handling\nconst context = {\n  request_id,\n  execution_id,\n  workflow_id,\n  workflow_name,\n  timestamp: new Date().toISOString(),\n  input_data: $json\n};\n\nreturn [{ json: { ...context, ...($json || {}) } }];"
+      },
+      "id": "initContext",
+      "name": "Initialize Error Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 400],
+      "notes": "Sets up error handling context for all subsequent nodes"
+    },
+    {
+      "parameters": {
+        "jsCode": "// RISKY OPERATION 1: External API Call with Error Handling\n// This demonstrates wrapping a risky HTTP call in try/catch with retry logic\n\nasync function makeRiskyApiCall() {\n  const { request_id, execution_id, workflow_id, workflow_name } = $json;\n  \n  const maxRetries = 3;\n  const retryDelay = 5000; // 5 seconds\n  let attempt = 0;\n  let lastError = null;\n  \n  while (attempt <= maxRetries) {\n    try {\n      // Log attempt\n      await logAttempt({\n        request_id,\n        execution_id,\n        workflow_id,\n        workflow_name,\n        node_name: 'Risky API Call',\n        attempt: attempt + 1,\n        max_retries: maxRetries,\n        operation: 'external_api_call'\n      });\n      \n      // Simulate risky external API call\n      const response = await simulateExternalApiCall();\n      \n      // Success - log recovery if we had retries\n      if (attempt > 0) {\n        await logSuccess({\n          request_id,\n          execution_id,\n          workflow_id,\n          workflow_name,\n          node_name: 'Risky API Call',\n          message: `API call succeeded after ${attempt} retries`,\n          attempts: attempt + 1\n        });\n      }\n      \n      return response;\n      \n    } catch (error) {\n      lastError = error;\n      attempt++;\n      \n      const isRetryable = isRetryableError(error);\n      const logLevel = attempt <= maxRetries && isRetryable ? 'warn' : 'error';\n      \n      // Log the error\n      await logError({\n        request_id,\n        execution_id,\n        workflow_id,\n        workflow_name,\n        node_name: 'Risky API Call',\n        error,\n        attempt,\n        max_retries: maxRetries,\n        is_retryable: isRetryable,\n        log_level: logLevel\n      });\n      \n      // Retry if possible\n      if (attempt <= maxRetries && isRetryable) {\n        const delay = retryDelay * Math.pow(2, attempt - 1); // Exponential backoff\n        await new Promise(resolve => setTimeout(resolve, delay));\n        continue;\n      }\n      \n      // Final failure - send Slack alert\n      if (attempt > maxRetries || !isRetryable) {\n        await sendSlackAlert({\n          error: lastError,\n          workflow_name,\n          node_name: 'Risky API Call',\n          execution_id,\n          attempts: attempt,\n          request_id\n        });\n        \n        throw lastError; // Re-throw to fail the workflow\n      }\n    }\n  }\n}\n\n// Simulate external API call that sometimes fails\nasync function simulateExternalApiCall() {\n  const random = Math.random();\n  \n  if (random < 0.3) {\n    // 30% chance of 5xx server error (retryable)\n    const error = new Error('Internal Server Error');\n    error.status = 500;\n    error.code = 'HTTP_500';\n    throw error;\n  } else if (random < 0.4) {\n    // 10% chance of timeout (retryable)\n    const error = new Error('Request timeout');\n    error.code = 'ETIMEDOUT';\n    throw error;\n  } else if (random < 0.5) {\n    // 10% chance of 4xx client error (not retryable)\n    const error = new Error('Bad Request');\n    error.status = 400;\n    error.code = 'HTTP_400';\n    throw error;\n  } else {\n    // 50% chance of success\n    return {\n      success: true,\n      data: { message: 'API call successful', timestamp: new Date().toISOString() },\n      status: 200\n    };\n  }\n}\n\n// Check if error is retryable\nfunction isRetryableError(error) {\n  const retryableStatusCodes = [500, 502, 503, 504, 429];\n  const retryableCodes = ['ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT', 'EAI_AGAIN'];\n  \n  const status = error.status || error.statusCode;\n  if (status && retryableStatusCodes.includes(status)) return true;\n  \n  if (error.code && retryableCodes.includes(error.code)) return true;\n  \n  return false;\n}\n\n// Log functions (in real implementation, these would insert to database)\nasync function logAttempt(data) {\n  console.log('LOG ATTEMPT:', data);\n  // In real workflow: INSERT INTO logs (...)\n}\n\nasync function logError(data) {\n  console.log('LOG ERROR:', {\n    ...data,\n    error_message: data.error.message,\n    error_stack: data.error.stack,\n    error_code: data.error.code || data.error.status\n  });\n  // In real workflow: INSERT INTO logs (...)\n}\n\nasync function logSuccess(data) {\n  console.log('LOG SUCCESS:', data);\n  // In real workflow: INSERT INTO logs (...)\n}\n\n// Send Slack alert\nasync function sendSlackAlert(data) {\n  const slackMessage = {\n    channel: '#automation-alerts',\n    text: `🚨 Workflow Error in ${data.workflow_name}`,\n    blocks: [\n      {\n        type: 'header',\n        text: {\n          type: 'plain_text',\n          text: '🚨 Workflow Error Alert'\n        }\n      },\n      {\n        type: 'section',\n        fields: [\n          {\n            type: 'mrkdwn',\n            text: `*Workflow:* ${data.workflow_name}`\n          },\n          {\n            type: 'mrkdwn',\n            text: `*Node:* ${data.node_name}`\n          },\n          {\n            type: 'mrkdwn',\n            text: `*Error:* ${data.error.message}`\n          },\n          {\n            type: 'mrkdwn',\n            text: `*Attempts:* ${data.attempts}`\n          }\n        ]\n      },\n      {\n        type: 'section',\n        text: {\n          type: 'mrkdwn',\n          text: `*Execution:* https://your-n8n-instance.com/workflow/executions/${data.execution_id}`\n        }\n      }\n    ]\n  };\n  \n  console.log('SLACK ALERT:', slackMessage);\n  // In real workflow: Send via Slack node\n}\n\n// Execute the risky operation\ntry {\n  const result = await makeRiskyApiCall();\n  return [{ json: { ...$json, api_result: result, success: true } }];\n} catch (error) {\n  return [{ json: { ...$json, error: error.message, success: false } }];\n}"
+      },
+      "id": "riskyOperation1",
+      "name": "Risky API Call with Error Handling",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400],
+      "notes": "Demonstrates error handling for external API calls with retry logic"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Log to Database - All errors and operations are logged here\nconst { request_id, execution_id, workflow_id, workflow_name, success, error, api_result } = $json;\n\n// This would be a real database insert in production\nconst logEntry = {\n  request_id: request_id,\n  execution_id: execution_id,\n  workflow_id: workflow_id,\n  workflow_name: workflow_name,\n  node_id: 'database_logger',\n  node_name: 'Database Logger',\n  log_level: success ? 'info' : 'error',\n  log_type: success ? 'operation_success' : 'operation_failed',\n  message: success ? 'Workflow completed successfully' : `Workflow failed: ${error}`,\n  error_code: success ? null : 'WORKFLOW_FAILED',\n  error_details: success ? null : JSON.stringify({ error, api_result }),\n  context_data: JSON.stringify($json),\n  created_at: new Date().toISOString()\n};\n\nconsole.log('DATABASE LOG ENTRY:', logEntry);\n\n// In real implementation, this would be:\n// INSERT INTO logs (request_id, execution_id, workflow_id, workflow_name, ...)\n// VALUES ($1, $2, $3, $4, ...)\n\nreturn [{ json: { ...$json, logged: true, log_entry: logEntry } }];"
+      },
+      "id": "databaseLogger",
+      "name": "Log to Database",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 400],
+      "notes": "Logs all operations to the database for monitoring and debugging"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success_condition",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "successCheck",
+      "name": "Check Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1120, 400],
+      "notes": "Routes successful operations vs failures"
+    },
+    {
+      "parameters": {
+        "jsCode": "// RISKY OPERATION 2: Database Operation with Error Handling\n// This demonstrates database error handling with retries\n\nasync function performDatabaseOperation() {\n  const { request_id, execution_id, workflow_id, workflow_name } = $json;\n  \n  const maxRetries = 2; // Fewer retries for DB operations\n  const retryDelay = 1000; // 1 second\n  let attempt = 0;\n  let lastError = null;\n  \n  while (attempt <= maxRetries) {\n    try {\n      // Simulate database operation\n      const result = await simulateDatabaseOperation();\n      \n      return {\n        success: true,\n        data: result,\n        attempts: attempt + 1\n      };\n      \n    } catch (error) {\n      lastError = error;\n      attempt++;\n      \n      const isRetryable = isDatabaseErrorRetryable(error);\n      \n      await logDatabaseError({\n        request_id,\n        execution_id,\n        workflow_id,\n        workflow_name,\n        error,\n        attempt,\n        max_retries: maxRetries,\n        is_retryable: isRetryable\n      });\n      \n      if (attempt <= maxRetries && isRetryable) {\n        await new Promise(resolve => setTimeout(resolve, retryDelay));\n        continue;\n      }\n      \n      throw lastError;\n    }\n  }\n}\n\n// Simulate database operation that sometimes fails\nasync function simulateDatabaseOperation() {\n  const random = Math.random();\n  \n  if (random < 0.2) {\n    // 20% chance of connection error (retryable)\n    const error = new Error('Connection terminated unexpectedly');\n    error.code = 'ECONNRESET';\n    throw error;\n  } else if (random < 0.3) {\n    // 10% chance of constraint violation (not retryable)\n    const error = new Error('Duplicate key constraint violation');\n    error.code = '23505';\n    throw error;\n  } else {\n    // 70% chance of success\n    return {\n      operation: 'database_insert',\n      affected_rows: 1,\n      timestamp: new Date().toISOString()\n    };\n  }\n}\n\nfunction isDatabaseErrorRetryable(error) {\n  const retryableCodes = ['ECONNRESET', 'ECONNREFUSED', '53300', '08003'];\n  return retryableCodes.includes(error.code);\n}\n\nasync function logDatabaseError(data) {\n  console.log('DATABASE ERROR LOG:', data);\n}\n\n// Execute the database operation\ntry {\n  const result = await performDatabaseOperation();\n  return [{ json: { ...$json, database_result: result, database_success: true } }];\n} catch (error) {\n  return [{ json: { ...$json, database_error: error.message, database_success: false } }];\n}"
+      },
+      "id": "riskyOperation2",
+      "name": "Database Operation with Error Handling",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300],
+      "notes": "Success path: Demonstrates database error handling"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error Recovery Path\n// This handles the failure scenario and attempts recovery or graceful degradation\n\nconst { error, request_id, execution_id, workflow_id } = $json;\n\n// Log the failure\nconst failureLog = {\n  request_id,\n  execution_id,\n  workflow_id,\n  log_level: 'error',\n  log_type: 'workflow_failure',\n  message: `Workflow failed at initial API call: ${error}`,\n  error_code: 'INITIAL_API_FAILURE',\n  resolution_status: 'attempting_recovery',\n  created_at: new Date().toISOString()\n};\n\nconsole.log('FAILURE LOG:', failureLog);\n\n// Attempt graceful degradation or alternative path\nconst recoveryResult = {\n  recovery_attempted: true,\n  fallback_data: {\n    message: 'Using cached or default data due to API failure',\n    timestamp: new Date().toISOString(),\n    source: 'fallback_cache'\n  },\n  original_error: error\n};\n\nreturn [{ json: { ...$json, recovery: recoveryResult, recovered: true } }];"
+      },
+      "id": "errorRecovery",
+      "name": "Error Recovery Path",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 500],
+      "notes": "Failure path: Attempts recovery or graceful degradation"
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ JSON.stringify({\n  success: true,\n  request_id: $json.request_id,\n  execution_id: $json.execution_id,\n  workflow_result: $json.database_success ? 'completed_successfully' : 'completed_with_recovery',\n  data: $json.database_result || $json.recovery,\n  logged: $json.logged,\n  timestamp: new Date().toISOString()\n}) }}",
+        "options": {
+          "responseContentType": "application/json"
+        }
+      },
+      "id": "successResponse",
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1560, 300],
+      "notes": "Returns successful execution result"
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ JSON.stringify({\n  success: false,\n  request_id: $json.request_id,\n  execution_id: $json.execution_id,\n  workflow_result: 'completed_with_recovery',\n  recovery_data: $json.recovery,\n  logged: $json.logged,\n  timestamp: new Date().toISOString()\n}) }}",
+        "responseCode": 206,
+        "options": {
+          "responseContentType": "application/json"
+        }
+      },
+      "id": "recoveryResponse",
+      "name": "Recovery Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1560, 500],
+      "notes": "Returns recovery/fallback result with 206 Partial Content"
+    }
+  ],
+  "connections": {
+    "Request Webhook": {
+      "main": [
+        [
+          {
+            "node": "Initialize Error Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize Error Context": {
+      "main": [
+        [
+          {
+            "node": "Risky API Call with Error Handling",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risky API Call with Error Handling": {
+      "main": [
+        [
+          {
+            "node": "Log to Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Database": {
+      "main": [
+        [
+          {
+            "node": "Check Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Success": {
+      "main": [
+        [
+          {
+            "node": "Database Operation with Error Handling",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Recovery Path",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Database Operation with Error Handling": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Recovery Path": {
+      "main": [
+        [
+          {
+            "node": "Recovery Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

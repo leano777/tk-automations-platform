@@ -1,0 +1,199 @@
+{
+  "timestamp": "2025-08-09T07:49:41.232Z",
+  "testsPassed": 5,
+  "testsFailed": 2,
+  "totalTests": 7,
+  "passRate": 71,
+  "currentThresholds": {
+    "minOverallScore": 7,
+    "minBrandVoiceScore": 6,
+    "minClarityScore": 6.5,
+    "minEngagementScore": 6,
+    "minTechnicalScore": 5,
+    "maxContentLength": 2000,
+    "minContentLength": 50
+  },
+  "baselineThresholds": {
+    "minOverallScore": 7,
+    "minBrandVoiceScore": 6,
+    "minClarityScore": 6.5,
+    "minEngagementScore": 6,
+    "minTechnicalScore": 5,
+    "maxContentLength": 2000,
+    "minContentLength": 50
+  },
+  "thresholdsChanged": false,
+  "results": [
+    {
+      "testName": "High Quality TK Content (Should Auto-Approve)",
+      "passed": false,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 10,
+          "clarity": 6.1,
+          "engagement": 7.6000000000000005,
+          "technical": 7.9,
+          "length": 8,
+          "overall": 8
+        },
+        "feedback": [
+          "Content could be clearer and more direct"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.225Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": true,
+        "minOverallScore": 7.5,
+        "minBrandVoiceScore": 7
+      },
+      "issues": [
+        "Auto-approval mismatch: expected true, got false"
+      ]
+    },
+    {
+      "testName": "Poor Quality Content (Should Reject)",
+      "passed": true,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 0,
+          "clarity": 4,
+          "engagement": 5.8,
+          "technical": 8,
+          "length": 8,
+          "overall": 4.1
+        },
+        "feedback": [
+          "Content lacks authentic Tradekeep brand voice patterns",
+          "Content could be clearer and more direct",
+          "Content needs more engaging elements (questions, direct address)",
+          "Overall content quality below auto-approval threshold"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.228Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": false,
+        "maxOverallScore": 5,
+        "maxBrandVoiceScore": 4
+      },
+      "issues": []
+    },
+    {
+      "testName": "Borderline Content (Edge Case)",
+      "passed": true,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 6,
+          "clarity": 5,
+          "engagement": 5,
+          "technical": 8,
+          "length": 10,
+          "overall": 6.1
+        },
+        "feedback": [
+          "Content could be clearer and more direct",
+          "Content needs more engaging elements (questions, direct address)",
+          "Overall content quality below auto-approval threshold"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.229Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": false,
+        "scoreRange": [
+          6,
+          7
+        ],
+        "brandVoiceRange": [
+          5,
+          6.5
+        ]
+      },
+      "issues": []
+    },
+    {
+      "testName": "Instagram POV Format (Platform-Specific)",
+      "passed": false,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 9.1,
+          "clarity": 5,
+          "engagement": 9,
+          "technical": 8,
+          "length": 10,
+          "overall": 8
+        },
+        "feedback": [
+          "Content could be clearer and more direct"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.230Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": true,
+        "minOverallScore": 7,
+        "minBrandVoiceScore": 6.5,
+        "minEngagementScore": 7
+      },
+      "issues": [
+        "Auto-approval mismatch: expected true, got false"
+      ]
+    },
+    {
+      "testName": "Too Short Content",
+      "passed": true,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 5,
+          "clarity": 2,
+          "engagement": 5,
+          "technical": 5,
+          "length": 0,
+          "overall": 3.8
+        },
+        "feedback": [
+          "Content lacks authentic Tradekeep brand voice patterns",
+          "Content could be clearer and more direct",
+          "Content needs more engaging elements (questions, direct address)",
+          "Overall content quality below auto-approval threshold"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.230Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": false,
+        "maxTechnicalScore": 4,
+        "maxLengthScore": 2
+      },
+      "issues": []
+    },
+    {
+      "testName": "Too Long Content",
+      "passed": true,
+      "result": {
+        "approved": false,
+        "scores": {
+          "brand_voice": 5,
+          "clarity": 6.5,
+          "engagement": 5,
+          "technical": 6,
+          "length": 3,
+          "overall": 5.3
+        },
+        "feedback": [
+          "Content lacks authentic Tradekeep brand voice patterns",
+          "Content needs more engaging elements (questions, direct address)",
+          "Overall content quality below auto-approval threshold"
+        ],
+        "validation_timestamp": "2025-08-09T07:49:41.231Z"
+      },
+      "expectedOutcome": {
+        "shouldAutoApprove": false,
+        "maxTechnicalScore": 6,
+        "maxLengthScore": 4
+      },
+      "issues": []
+    }
+  ]
+}

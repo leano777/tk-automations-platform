@@ -1,0 +1,22 @@
+flowchart LR
+  A[Webhook: Content Request] --> B[DB: Create request]
+  B --> C[Topic Analysis]
+  C --> D[Prompt Builder]
+  D --> E[OpenAI Generation]
+  E --> F[Brand Validator]
+  F -->|Approved| G[Formatter]
+  F -->|Needs Revision| H[Revision Feedback]
+  G --> I[HTTP: Validation & Approval WF]
+  H --> I
+  I -->|Auto-Approved| J[DB: Insert Content + Approval]
+  I -->|Human Review| K[Slack: Approve/Regenerate]
+  K -->|Approve| L[DB: Mark Approved]
+  K -->|Regenerate| A
+  J --> M[Cron: Publisher]
+  L --> M
+  M --> N[API: Social Platforms]
+  M --> O[DB: Publishing Logs]
+  P[Cron: Metrics Collector] --> Q[API: Platforms Metrics]
+  Q --> R[DB: performance_metrics]
+  S[Cron: Weekly Report] --> T[Slack Summary + CSV]
+

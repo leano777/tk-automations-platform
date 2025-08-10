@@ -51,6 +51,16 @@ services:
       # Disable telemetry (optional)
       N8N_DIAGNOSTICS_ENABLED: false
       
+      # Sentry Integration for Error Tracking
+      N8N_SENTRY_DSN: ${SENTRY_DSN:-}
+      N8N_LOG_LEVEL: info
+      N8N_LOG_OUTPUT: console,file
+      N8N_LOG_FILE_COUNT_MAX: 10
+      N8N_LOG_FILE_SIZE_MAX: 16
+      
+      # Custom Error Handling
+      N8N_CUSTOM_EXTENSIONS: /home/node/n8n_custom/extensions
+      
     ports:
       - "5678:5678"
     volumes:

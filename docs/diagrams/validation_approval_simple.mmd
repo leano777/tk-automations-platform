@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant Gen as Content Generator WF
+  participant VA as Validation Approval WF
+  participant SL as Slack
+
+  Gen->>VA: POST result and content
+  alt Auto approved
+    VA->>VA: Insert content and approval
+    VA-->>Gen: status approved
+  else Needs human
+    VA->>SL: Post message with buttons
+    SL-->>VA: User clicks
+    alt Approve
+      VA->>VA: Update approval approved
+      VA-->>Gen: status approved
+    else Regenerate
+      VA->>Gen: Call webhook with revision context
+    end
+  end
+

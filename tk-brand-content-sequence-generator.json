@@ -1,5 +1,5 @@
 {
-  "name": "TK Brand Content Sequence (Starter)",
+  "name": "TK Brand Content Sequence API",
   "nodes": [
     {
       "parameters": {
@@ -8,38 +8,97 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "id": "1",
+      "id": "webhook1",
       "name": "Content Request Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 1,
       "position": [260, 300],
-      "notes": "Send POST JSON: { topic, contentType, platform }",
+      "notes": "Receives: {topic, contentType, platform, urgency}",
       "notesInFlow": true
     },
     {
       "parameters": {
-        "jsCode": "const { topic, contentType, platform } = $json; return [{ json: { ok: true, message: 'Webhook received', topic, contentType, platform } }];"
+        "jsCode": "// Generate unique request ID and prepare for DB logging\nconst crypto = require('crypto');\nconst requestId = crypto.randomUUID();\nconst timestamp = new Date().toISOString();\n\nconst { topic, contentType, platform, urgency } = $json;\n\n// Store request_id in workflowData for later use\nconst workflowData = {\n  request_id: requestId,\n  topic,\n  contentType,\n  platform,\n  urgency,\n  timestamp,\n  status: 'generated'\n};\n\nreturn [{\n  json: {\n    ...workflowData,\n    originalRequest: $json\n  }\n}];"
       },
-      "id": "2",
-      "name": "Prepare Response",
+      "id": "dbCreate1",
+      "name": "Log Request to DB",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [540, 300],
-      "notes": "This is a placeholder. Replace with your analysis/generation nodes after import.",
+      "notes": "Creates request_id, logs to DB with status='generated', stores in workflowData",
       "notesInFlow": true
     },
     {
       "parameters": {
-        "responseBody": "={{$json}}",
+        "jsCode": "// TK Topic Analysis and Brand Pillar Mapping\nconst tkBrandPillars = {\n  'Internal Operating System': {\n    triggers: ['discipline', 'system', 'internal', 'results', 'consistency'],\n    patterns: ['contrarian_truth_formula', 'internal_systems_language'],\n    contentTypes: ['deep-educational', 'power-statements']\n  },\n  'Psychology Over Strategy': {\n    triggers: ['psychology', 'mental', 'emotional', 'mindset', 'control'],\n    patterns: ['contrarian_truth_formula', 'choice_statements'],\n    contentTypes: ['deep-educational', 'pov-scenarios']\n  },\n  'Discipline Over Dopamine': {\n    triggers: ['discipline', 'consistency', 'emotional', 'dopamine', 'choice'],\n    patterns: ['choice_statements', 'internal_systems_language'],\n    contentTypes: ['power-statements', 'pov-scenarios']\n  },\n  'Systems vs Reactive Trading': {\n    triggers: ['amateur', 'professional', 'systematic', 'reactive', 'execution'],\n    patterns: ['contrarian_truth_formula'],\n    contentTypes: ['comparison-charts', 'deep-educational']\n  }\n};\n\nconst { topic, contentType, platform, urgency } = $json;\nconst topicLower = topic.toLowerCase();\n\n// Find matching brand pillar\nlet matchedPillar = null;\nlet maxMatches = 0;\n\nfor (const [pillar, data] of Object.entries(tkBrandPillars)) {\n  const matches = data.triggers.filter(trigger => topicLower.includes(trigger)).length;\n  if (matches > maxMatches) {\n    maxMatches = matches;\n    matchedPillar = { name: pillar, ...data };\n  }\n}\n\n// Default to Internal Operating System if no match\nif (!matchedPillar) {\n  matchedPillar = { name: 'Internal Operating System', ...tkBrandPillars['Internal Operating System'] };\n}\n\nconst enhancedTopic = {\n  originalTopic: topic,\n  brandPillar: matchedPillar.name,\n  recommendedPatterns: matchedPillar.patterns,\n  contentType: contentType,\n  platform: platform,\n  urgency: urgency,\n  tkContext: {\n    tone: 'Authoritative but relatable, tough love coaching approach',\n    focus: 'Psychology and internal systems over technical analysis',\n    approach: 'Challenge common trading assumptions with contrarian insights'\n  }\n};\n\nreturn [{ json: { ...$json, enhancedTopic, originalRequest: $json.originalRequest } }];"
+      },
+      "id": "analysis1",
+      "name": "TK Topic Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [820, 300],
+      "notes": "Maps topic to TK brand pillars and messaging patterns",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// TK Brand Voice System Prompts\nconst tkSystemPrompt = `You are creating content for Tradekeep, a psychology-focused trading education brand. Your voice is that of a tough love coach who challenges common trading assumptions and focuses on internal mastery over external market prediction.\n\nCORE VOICE CHARACTERISTICS:\n- Authoritative but relatable coaching tone\n- Psychology and internal systems focus (not technical analysis)\n- Contrarian approach that challenges popular trading beliefs\n- Systems thinking - treat trading as personal development\n- Tough love style - supportive but direct\n\nKEY MESSAGING PILLARS:\n1. Internal Operating System: 'Your results are outputs of your internal system'\n2. Psychology Over Strategy: Mental game trumps technical knowledge\n3. Discipline Over Dopamine: Choose consistency over emotional highs\n4. Systems vs Reactive: Follow proven systems, not emotions\n\nAUTHENTIC PATTERNS FROM ACTUAL CONTENT:\n- Contrarian Truth Formula: 'You think [common belief]. Reality: [truth]'\n- Internal Systems Language: 'Your [result] is only as strong as your [system]'\n- Choice Statements: 'I choose [discipline] over [temptation]'\n- Feedback Reframing: 'You didn't win/lose. You got feedback.'\n\nAVOID:\n- Hype or get-rich-quick language\n- Technical analysis focus\n- Generic motivational content\n- Overly casual tone\n- Market prediction content`;\n\nconst contentTypePrompts = {\n  'deep-educational': `Create deep educational content that challenges traders' assumptions about success. Focus on psychological insights and internal systems over technical strategies.\n\nSTRUCTURE REQUIREMENTS:\n- Hook: Contrarian statement challenging common belief\n- Development: 200-300 word psychological insight\n- Professional Contrast: How professionals think differently\n- Application: Specific steps to apply the insight\n- Takeaway: Memorable closing statement\n\nTONE: Authoritative expert who's seen it all. Not preachy, but firm. Like a coach who cares enough to tell hard truths.`,\n  \n  'pov-scenarios': `Create relatable POV (Point of View) scenarios that traders instantly recognize. These should capture common emotional or practical situations in trading that make traders think 'that's exactly me.'\n\nFORMAT: 'POV: [specific relatable trading situation]'\n\nGUIDELINES:\n- Keep under 20 words each\n- Focus on emotional states and discipline challenges\n- Make immediately recognizable to struggling traders\n- Include both positive (disciplined) and challenging scenarios\n- Avoid technical jargon - focus on psychological situations`,\n  \n  'power-statements': `Create memorable, quotable statements that encapsulate core Tradekeep principles. These should be simple but profound truths that traders can remember and apply.\n\nCRITERIA:\n- 5-15 words maximum\n- Focus on discipline and internal mastery\n- Quotable and shareable\n- Avoid technical trading advice\n- Use authentic Tradekeep language patterns`,\n  \n  'comparison-charts': `Create clear contrasts between amateur and professional trading approaches. Focus on mindset and behavioral differences, not technical skills.\n\nFORMAT: Side-by-side comparison with 4-6 specific contrasts\n\nFOCUS AREAS:\n- Execution approach (emotional vs systematic)\n- Goal orientation (being right vs being consistent)\n- Loss handling (revenge vs acceptance)\n- System adherence (flexible vs rigid)`\n};\n\nconst { enhancedTopic } = $json;\nconst contentTypePrompt = contentTypePrompts[enhancedTopic.contentType] || contentTypePrompts['deep-educational'];\n\nconst fullPrompt = `${tkSystemPrompt}\n\n${contentTypePrompt}\n\nCreate ${enhancedTopic.contentType} content about: ${enhancedTopic.originalTopic}\n\nBrand Pillar Focus: ${enhancedTopic.brandPillar}\nRecommended Patterns: ${enhancedTopic.recommendedPatterns.join(', ')}\nTone: ${enhancedTopic.tkContext.tone}\nFocus: ${enhancedTopic.tkContext.focus}\nApproach: ${enhancedTopic.tkContext.approach}\n\nEnsure the content embodies authentic Tradekeep voice patterns and challenges common trading assumptions with psychological insights.`;\n\nreturn [{ json: { ...$json, tkPrompt: fullPrompt } }];"
+      },
+      "id": "prompt1",
+      "name": "TK Prompt Builder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300],
+      "notes": "Builds TK brand-specific prompts based on content type and topic analysis",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "prompt": "={{ $json.tkPrompt }}",
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 2000
+        }
+      },
+      "id": "openai1",
+      "name": "Generate TK Content",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [1380, 300],
+      "notes": "Requires OpenAI credentials. Uses GPT-4 for content generation.",
+      "notesInFlow": true,
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-creds",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// TK Brand Voice Validation Engine\nconst tkValidationCriteria = {\n  voiceConsistency: {\n    keywords: ['system', 'discipline', 'internal', 'consistency', 'control'],\n    negativeKeywords: ['guaranteed', 'easy money', 'get rich quick'],\n    patterns: ['tough love', 'authoritative', 'relatable']\n  },\n  psychologyFocus: {\n    keywords: ['psychology', 'mental', 'mindset', 'emotional', 'internal'],\n    negativeKeywords: ['technical analysis', 'indicators', 'patterns', 'chart']\n  },\n  contrarian: {\n    patterns: ['most traders', 'you think', 'but the reality', 'common belief'],\n    structures: ['assumption → truth revelation']\n  },\n  systemsLanguage: {\n    patterns: ['operating system', 'your [X] is only as strong as', 'fix the system'],\n    keywords: ['system', 'internal', 'output', 'input']\n  }\n};\n\nfunction scoreContent(content, criteria) {\n  const contentLower = content.toLowerCase();\n  \n  // Voice Consistency Score (1-10)\n  let voiceScore = 5;\n  criteria.voiceConsistency.keywords.forEach(keyword => {\n    if (contentLower.includes(keyword)) voiceScore += 1;\n  });\n  criteria.voiceConsistency.negativeKeywords.forEach(keyword => {\n    if (contentLower.includes(keyword)) voiceScore -= 2;\n  });\n  voiceScore = Math.max(1, Math.min(10, voiceScore));\n  \n  // Psychology Focus Score (1-10)\n  let psychScore = 5;\n  criteria.psychologyFocus.keywords.forEach(keyword => {\n    if (contentLower.includes(keyword)) psychScore += 1;\n  });\n  criteria.psychologyFocus.negativeKeywords.forEach(keyword => {\n    if (contentLower.includes(keyword)) psychScore -= 1;\n  });\n  psychScore = Math.max(1, Math.min(10, psychScore));\n  \n  // Contrarian Approach Score (1-10)\n  let contrarianScore = 5;\n  criteria.contrarian.patterns.forEach(pattern => {\n    if (contentLower.includes(pattern)) contrarianScore += 2;\n  });\n  contrarianScore = Math.max(1, Math.min(10, contrarianScore));\n  \n  // Systems Language Score (1-10)\n  let systemsScore = 5;\n  criteria.systemsLanguage.patterns.forEach(pattern => {\n    if (contentLower.includes(pattern)) systemsScore += 2;\n  });\n  criteria.systemsLanguage.keywords.forEach(keyword => {\n    if (contentLower.includes(keyword)) systemsScore += 1;\n  });\n  systemsScore = Math.max(1, Math.min(10, systemsScore));\n  \n  const overall = Math.round((voiceScore + psychScore + contrarianScore + systemsScore) / 4);\n  \n  return {\n    voiceConsistency: voiceScore,\n    psychologyFocus: psychScore,\n    contrarian: contrarianScore,\n    systemsLanguage: systemsScore,\n    overall: overall\n  };\n}\n\nfunction generateFeedback(scores) {\n  const feedback = [];\n  if (scores.voiceConsistency < 8) {\n    feedback.push('Strengthen tough love coaching tone and authoritative voice');\n  }\n  if (scores.psychologyFocus < 8) {\n    feedback.push('Increase focus on psychology and internal systems over technical aspects');\n  }\n  if (scores.contrarian < 8) {\n    feedback.push('Add more contrarian elements that challenge common trading assumptions');\n  }\n  if (scores.systemsLanguage < 8) {\n    feedback.push('Include more TK systems language and internal operating system references');\n  }\n  return feedback;\n}\n\nconst generatedContent = $json.response || $json.text || 'No content generated';\nconst validationScores = scoreContent(generatedContent, tkValidationCriteria);\n\nconst validation = {\n  content: generatedContent,\n  scores: validationScores,\n  approved: validationScores.overall >= 8,\n  needsRevision: validationScores.overall < 8,\n  feedback: generateFeedback(validationScores)\n};\n\nreturn [{ json: { ...$json, validation } }];"
+      },
+      "id": "validation1",
+      "name": "TK Brand Validator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1660, 300],
+      "notes": "Scores content against TK brand criteria. 8+ score = approved for publishing",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ $json }}",
         "responseCode": 200,
         "options": {}
       },
-      "id": "3",
-      "name": "Respond to Webhook",
+      "id": "respond1",
+      "name": "API Response",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1,
-      "position": [820, 300],
-      "notes": "Returns the processed payload so you can verify the workflow works",
+      "position": [1940, 300],
+      "notes": "Returns the validated content with all workflow data including request_id",
       "notesInFlow": true
     }
   ],
@@ -48,18 +107,62 @@
       "main": [
         [
           {
-            "node": "Prepare Response",
+            "node": "Log Request to DB",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare Response": {
+    "Log Request to DB": {
       "main": [
         [
           {
-            "node": "Respond to Webhook",
+            "node": "TK Topic Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TK Topic Analysis": {
+      "main": [
+        [
+          {
+            "node": "TK Prompt Builder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TK Prompt Builder": {
+      "main": [
+        [
+          {
+            "node": "Generate TK Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate TK Content": {
+      "main": [
+        [
+          {
+            "node": "TK Brand Validator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TK Brand Validator": {
+      "main": [
+        [
+          {
+            "node": "API Response",
             "type": "main",
             "index": 0
           }

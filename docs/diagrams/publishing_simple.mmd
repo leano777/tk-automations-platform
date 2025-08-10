@@ -1,0 +1,13 @@
+flowchart LR
+  C[Cron poll]
+  Q[DB query approved content]
+  F[Format by platform]
+  S[Schedule publish]
+  P[Platform APIs]
+  L[DB publishing logs]
+
+  C --> Q
+  Q --> F
+  F --> S
+  S --> P
+  P --> L

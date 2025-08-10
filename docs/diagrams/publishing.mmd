@@ -1,0 +1,7 @@
+flowchart LR
+  C[Cron/Poll] --> Q[DB: Query approved content]
+  Q -->|items| F[Format by Platform]
+  F --> S[Schedule/Publish]
+  S --> P[Platform APIs]
+  P --> L[DB: publishing_logs]
+

@@ -1,4 +1,12 @@
-# Quick Reference Guide - TradekeepN8N Git Workflows
+# ⚡ Quick Reference Guide - Tradekeep N8N Git Workflows
+
+## 📖 Overview
+
+### What
+A concise, at-a-glance command and policy guide for day-to-day Git workflow with this repo.
+
+### Why
+To reduce friction, speed up common actions, and keep contributions consistent.
 
 ## 🚀 Daily Commands
 

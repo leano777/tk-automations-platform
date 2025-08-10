@@ -1,0 +1,315 @@
+{
+  "timestamp": "2025-08-09T07:43:45.495Z",
+  "totalTests": 20,
+  "passed": 17,
+  "failed": 3,
+  "passRate": 85,
+  "results": [
+    {
+      "test": 1,
+      "topic": "Building Trading Discipline",
+      "expected": "Internal Operating System",
+      "actual": "Internal Operating System",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 2,
+      "topic": "Creating Consistent Results",
+      "expected": "Internal Operating System",
+      "actual": "Internal Operating System",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "power-statements"
+    },
+    {
+      "test": 3,
+      "topic": "Your Internal Trading System",
+      "expected": "Internal Operating System",
+      "actual": "Internal Operating System",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 4,
+      "topic": "Trading Psychology Fundamentals",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 5,
+      "topic": "Mental Game of Trading",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "pov-scenarios"
+    },
+    {
+      "test": 6,
+      "topic": "Emotional Control in Markets",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 7,
+      "topic": "Developing Trading Mindset",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "pov-scenarios"
+    },
+    {
+      "test": 8,
+      "topic": "Choosing Discipline Over Dopamine",
+      "expected": "Discipline Over Dopamine",
+      "actual": "Discipline Over Dopamine",
+      "status": true,
+      "patterns": [
+        "choice_statements",
+        "internal_systems_language"
+      ],
+      "contentType": "power-statements"
+    },
+    {
+      "test": 9,
+      "topic": "Consistency vs Emotional Trading",
+      "expected": "Discipline Over Dopamine",
+      "actual": "Discipline Over Dopamine",
+      "status": true,
+      "patterns": [
+        "choice_statements",
+        "internal_systems_language"
+      ],
+      "contentType": "pov-scenarios"
+    },
+    {
+      "test": 10,
+      "topic": "Making Better Trading Choices",
+      "expected": "Discipline Over Dopamine",
+      "actual": "Discipline Over Dopamine",
+      "status": true,
+      "patterns": [
+        "choice_statements",
+        "internal_systems_language"
+      ],
+      "contentType": "power-statements"
+    },
+    {
+      "test": 11,
+      "topic": "Amateur vs Professional Trading",
+      "expected": "Systems vs Reactive Trading",
+      "actual": "Systems vs Reactive Trading",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula"
+      ],
+      "contentType": "comparison-charts"
+    },
+    {
+      "test": 12,
+      "topic": "Systematic Trading Approach",
+      "expected": "Systems vs Reactive Trading",
+      "actual": "Internal Operating System",
+      "status": false,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 13,
+      "topic": "Reactive Trading Mistakes",
+      "expected": "Systems vs Reactive Trading",
+      "actual": "Systems vs Reactive Trading",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 14,
+      "topic": "Professional Execution Methods",
+      "expected": "Systems vs Reactive Trading",
+      "actual": "Systems vs Reactive Trading",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula"
+      ],
+      "contentType": "comparison-charts"
+    },
+    {
+      "test": 15,
+      "topic": "revenge trading",
+      "expected": "Internal Operating System",
+      "actual": "Internal Operating System",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 16,
+      "topic": "Risk Management Psychology",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 17,
+      "topic": "Developing Systematic Discipline",
+      "expected": "Discipline Over Dopamine",
+      "actual": "Internal Operating System",
+      "status": false,
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentType": "power-statements"
+    },
+    {
+      "test": 18,
+      "topic": "Market Analysis Fundamentals",
+      "expected": "Internal Operating System",
+      "actual": "Psychology Over Strategy",
+      "status": false,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "deep-educational"
+    },
+    {
+      "test": 19,
+      "topic": "Professional Mindset Development",
+      "expected": "Psychology Over Strategy",
+      "actual": "Psychology Over Strategy",
+      "status": true,
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentType": "pov-scenarios"
+    },
+    {
+      "test": 20,
+      "topic": "Emotional Consistency in Trading",
+      "expected": "Discipline Over Dopamine",
+      "actual": "Discipline Over Dopamine",
+      "status": true,
+      "patterns": [
+        "choice_statements",
+        "internal_systems_language"
+      ],
+      "contentType": "power-statements"
+    }
+  ],
+  "tkBrandPillars": {
+    "Internal Operating System": {
+      "triggers": [
+        "discipline",
+        "system",
+        "internal",
+        "results",
+        "consistency"
+      ],
+      "patterns": [
+        "contrarian_truth_formula",
+        "internal_systems_language"
+      ],
+      "contentTypes": [
+        "deep-educational",
+        "power-statements"
+      ]
+    },
+    "Psychology Over Strategy": {
+      "triggers": [
+        "psychology",
+        "mental",
+        "emotional",
+        "mindset",
+        "control"
+      ],
+      "patterns": [
+        "contrarian_truth_formula",
+        "choice_statements"
+      ],
+      "contentTypes": [
+        "deep-educational",
+        "pov-scenarios"
+      ]
+    },
+    "Discipline Over Dopamine": {
+      "triggers": [
+        "discipline",
+        "consistency",
+        "emotional",
+        "dopamine",
+        "choice"
+      ],
+      "patterns": [
+        "choice_statements",
+        "internal_systems_language"
+      ],
+      "contentTypes": [
+        "power-statements",
+        "pov-scenarios"
+      ]
+    },
+    "Systems vs Reactive Trading": {
+      "triggers": [
+        "amateur",
+        "professional",
+        "systematic",
+        "reactive",
+        "execution"
+      ],
+      "patterns": [
+        "contrarian_truth_formula"
+      ],
+      "contentTypes": [
+        "comparison-charts",
+        "deep-educational"
+      ]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "tk-content-automation-tests",
+  "version": "1.0.0",
+  "description": "Test suite for Tradekeep Content Automation N8N workflows",
+  "scripts": {
+    "test": "node run-all-tests.js",
+    "test:unit": "node unit/topic-analysis.test.js",
+    "test:regression": "node regression/validator-scoring.test.js", 
+    "test:e2e": "node e2e/end-to-end-workflow.test.js",
+    "test:topic-analysis": "node unit/topic-analysis.test.js",
+    "test:validator": "node regression/validator-scoring.test.js",
+    "test:workflow": "node e2e/end-to-end-workflow.test.js"
+  },
+  "keywords": [
+    "n8n",
+    "workflow", 
+    "testing",
+    "automation",
+    "tradekeep",
+    "content-generation"
+  ],
+  "author": "Tradekeep Systems",
+  "license": "MIT",
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tradekeep/content-automation.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tradekeep/content-automation/issues"
+  },
+  "homepage": "https://github.com/tradekeep/content-automation#readme"
+}

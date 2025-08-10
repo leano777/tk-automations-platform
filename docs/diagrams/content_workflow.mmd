@@ -1,0 +1,10 @@
+flowchart TD
+  W[Webhook: /content/request] --> D[DB: Create request (status=generated)]
+  D --> TA[Topic Analysis]
+  TA --> PB[Prompt Builder]
+  PB --> OA[OpenAI Generation]
+  OA --> BV[Brand Validator]
+  BV -->|Approved| FM[Formatter]
+  BV -->|Needs Revision| RF[Revision Feedback]
+  FM --> RW[Respond: Webhook - final]
+  RF --> RR[Respond: Webhook - feedback]

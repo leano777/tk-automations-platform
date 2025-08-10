@@ -1,0 +1,447 @@
+{
+  "name": "TK Continuous Improvement Loop - Weekly AI Analysis",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "sundayTrigger1",
+      "name": "Sunday Analysis Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [260, 400],
+      "notes": "Triggers every Sunday at 9 AM for weekly continuous improvement analysis",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate analysis period (last 7 days) and current date\nconst now = new Date();\nconst weekAgo = new Date(now);\nweekAgo.setDate(weekAgo.getDate() - 7);\n\nconst analysisDate = now.toISOString().split('T')[0];\nconst periodStart = weekAgo.toISOString();\nconst periodEnd = now.toISOString();\n\n// Build comprehensive SQL query to get top and bottom performing content\nconst sqlQuery = `\nWITH engagement_metrics AS (\n  SELECT \n    c.id as content_id,\n    c.title,\n    c.content_text,\n    c.content_type,\n    pl.platform,\n    pl.published_at,\n    pl.platform_post_id,\n    -- Calculate total engagement score per post\n    COALESCE(SUM(CASE \n      WHEN pm.metric_name IN ('likes', 'comments', 'shares', 'retweets', 'reactions') \n      THEN pm.metric_value \n      ELSE 0 \n    END), 0) as total_engagement,\n    -- Calculate reach metrics\n    COALESCE(MAX(CASE \n      WHEN pm.metric_name IN ('reach', 'impressions', 'views') \n      THEN pm.metric_value \n      ELSE 0 \n    END), 0) as reach,\n    -- Calculate engagement rate (engagement/reach)\n    CASE \n      WHEN MAX(CASE WHEN pm.metric_name IN ('reach', 'impressions', 'views') THEN pm.metric_value ELSE 0 END) > 0\n      THEN COALESCE(SUM(CASE WHEN pm.metric_name IN ('likes', 'comments', 'shares', 'retweets', 'reactions') THEN pm.metric_value ELSE 0 END), 0) * 100.0 / \n           NULLIF(MAX(CASE WHEN pm.metric_name IN ('reach', 'impressions', 'views') THEN pm.metric_value ELSE 0 END), 0)\n      ELSE 0 \n    END as engagement_rate,\n    -- Collect individual metrics as JSON for analysis\n    json_agg(\n      json_build_object(\n        'metric_name', pm.metric_name,\n        'metric_value', pm.metric_value,\n        'metric_type', pm.metric_type\n      )\n    ) FILTER (WHERE pm.id IS NOT NULL) as individual_metrics\n  FROM content c\n  JOIN publishing_logs pl ON c.id = pl.content_id\n  LEFT JOIN performance_metrics pm ON pl.id = pm.publishing_log_id\n  WHERE pl.published_at >= '${periodStart}'\n    AND pl.published_at <= '${periodEnd}'\n    AND pl.publish_status = 'published'\n    AND c.is_final = true\n  GROUP BY c.id, c.title, c.content_text, c.content_type, pl.platform, pl.published_at, pl.platform_post_id\n),\nperformance_rankings AS (\n  SELECT \n    *,\n    -- Calculate percentile rankings\n    PERCENT_RANK() OVER (ORDER BY total_engagement) as engagement_percentile,\n    PERCENT_RANK() OVER (ORDER BY engagement_rate) as engagement_rate_percentile,\n    PERCENT_RANK() OVER (ORDER BY reach) as reach_percentile,\n    -- Overall performance score (weighted combination)\n    (total_engagement * 0.4 + engagement_rate * 0.4 + reach * 0.2) as performance_score\n  FROM engagement_metrics\n  WHERE total_engagement > 0 OR reach > 0  -- Only include posts with some metrics\n)\nSELECT \n  content_id,\n  title,\n  content_text,\n  content_type,\n  platform,\n  published_at,\n  platform_post_id,\n  total_engagement,\n  reach,\n  engagement_rate,\n  performance_score,\n  engagement_percentile,\n  engagement_rate_percentile,\n  reach_percentile,\n  individual_metrics,\n  CASE \n    WHEN engagement_percentile >= 0.9 THEN 'top_10_percent'\n    WHEN engagement_percentile <= 0.1 THEN 'bottom_10_percent'\n    ELSE 'middle_performers'\n  END as performance_category\nFROM performance_rankings\nWHERE engagement_percentile >= 0.9 OR engagement_percentile <= 0.1  -- Only top and bottom 10%\nORDER BY engagement_percentile DESC;\n`;\n\nreturn [{\n  json: {\n    analysisDate,\n    periodStart,\n    periodEnd,\n    performanceQuery: sqlQuery\n  }\n}];"
+      },
+      "id": "prepareAnalysis1",
+      "name": "Prepare Performance Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 400],
+      "notes": "Builds SQL query to identify top and bottom 10% performing posts"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.performanceQuery }}",
+        "options": {}
+      },
+      "id": "getPerformanceData1",
+      "name": "Get Top/Bottom Performance Data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [720, 400],
+      "notes": "Executes query to get top and bottom 10% performing posts with metrics",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "leftValue": "={{ $input.all().length }}",
+              "operation": "larger",
+              "rightValue": 0
+            }
+          ]
+        }
+      },
+      "id": "checkDataExists1",
+      "name": "Check If Analysis Data Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [960, 400],
+      "notes": "Only proceed if there's performance data to analyze"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Group performance data for AI analysis\nconst analysisData = $input.all().map(item => item.json);\nconst analysisInfo = $('Prepare Performance Analysis').first().json;\n\n// Separate top and bottom performers\nconst topPerformers = analysisData.filter(post => post.performance_category === 'top_10_percent');\nconst bottomPerformers = analysisData.filter(post => post.performance_category === 'bottom_10_percent');\n\n// Prepare content samples for AI analysis\nfunction prepareContentSamples(posts, category) {\n  return posts.map(post => ({\n    content_id: post.content_id,\n    title: post.title,\n    content_text: post.content_text.substring(0, 500) + (post.content_text.length > 500 ? '...' : ''),\n    platform: post.platform,\n    content_type: post.content_type,\n    total_engagement: post.total_engagement,\n    engagement_rate: Math.round(post.engagement_rate * 100) / 100,\n    reach: post.reach,\n    performance_score: Math.round(post.performance_score * 100) / 100,\n    category: category\n  }));\n}\n\nconst topSamples = prepareContentSamples(topPerformers, 'top_performer');\nconst bottomSamples = prepareContentSamples(bottomPerformers, 'bottom_performer');\n\n// Calculate summary statistics\nconst summaryStats = {\n  total_posts_analyzed: analysisData.length,\n  top_performers_count: topPerformers.length,\n  bottom_performers_count: bottomPerformers.length,\n  avg_engagement_top: topPerformers.length > 0 ? Math.round(topPerformers.reduce((sum, p) => sum + p.total_engagement, 0) / topPerformers.length) : 0,\n  avg_engagement_bottom: bottomPerformers.length > 0 ? Math.round(bottomPerformers.reduce((sum, p) => sum + p.total_engagement, 0) / bottomPerformers.length) : 0,\n  avg_engagement_rate_top: topPerformers.length > 0 ? Math.round((topPerformers.reduce((sum, p) => sum + p.engagement_rate, 0) / topPerformers.length) * 100) / 100 : 0,\n  avg_engagement_rate_bottom: bottomPerformers.length > 0 ? Math.round((bottomPerformers.reduce((sum, p) => sum + p.engagement_rate, 0) / bottomPerformers.length) * 100) / 100 : 0,\n  platforms_analyzed: [...new Set(analysisData.map(p => p.platform))],\n  content_types_analyzed: [...new Set(analysisData.map(p => p.content_type))]\n};\n\nreturn [{\n  json: {\n    analysisInfo,\n    topPerformers: topSamples,\n    bottomPerformers: bottomSamples,\n    summaryStats,\n    readyForAI: true\n  }\n}];"
+      },
+      "id": "prepareAIAnalysis1",
+      "name": "Prepare Data for AI Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 280],
+      "notes": "Groups and prepares performance data for AI language pattern analysis"
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "model": "gpt-4-turbo-preview",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a content performance analyst specializing in identifying language patterns and content strategies that drive engagement. Analyze the provided content performance data to extract actionable insights about what language patterns, content structures, and messaging approaches work best.\n\nReturn your analysis as a structured JSON object with the following format:\n{\n  \"language_patterns\": {\n    \"top_performers\": {\n      \"insights\": [\"insight1\", \"insight2\"],\n      \"patterns\": [\"pattern1\", \"pattern2\"],\n      \"recommendations\": [\"rec1\", \"rec2\"]\n    },\n    \"bottom_performers\": {\n      \"insights\": [\"insight1\", \"insight2\"],\n      \"anti_patterns\": [\"pattern1\", \"pattern2\"],\n      \"avoid\": [\"avoid1\", \"avoid2\"]\n    }\n  },\n  \"content_themes\": {\n    \"high_performing_themes\": [\"theme1\", \"theme2\"],\n    \"low_performing_themes\": [\"theme1\", \"theme2\"],\n    \"recommendations\": [\"rec1\", \"rec2\"]\n  },\n  \"structural_insights\": {\n    \"optimal_length\": \"analysis\",\n    \"effective_formats\": [\"format1\", \"format2\"],\n    \"cta_patterns\": [\"pattern1\", \"pattern2\"]\n  },\n  \"platform_specific\": {\n    \"[platform]\": {\n      \"best_practices\": [\"practice1\", \"practice2\"],\n      \"avoid\": [\"avoid1\", \"avoid2\"]\n    }\n  },\n  \"confidence_scores\": {\n    \"language_patterns\": 0.85,\n    \"content_themes\": 0.90,\n    \"structural_insights\": 0.75,\n    \"platform_specific\": 0.80\n  },\n  \"overall_recommendations\": [\n    {\n      \"recommendation\": \"rec text\",\n      \"impact_score\": 8.5,\n      \"confidence\": 0.90,\n      \"implementation\": \"how to implement\"\n    }\n  ]\n}"
+          },
+          {
+            "role": "user",
+            "content": "Analyze the following content performance data to identify language patterns and content strategies that drive engagement.\n\n**Analysis Period:** {{ $json.analysisInfo.periodStart }} to {{ $json.analysisInfo.periodEnd }}\n\n**Summary Statistics:**\n- Total posts analyzed: {{ $json.summaryStats.total_posts_analyzed }}\n- Top performers (top 10%): {{ $json.summaryStats.top_performers_count }} posts\n- Bottom performers (bottom 10%): {{ $json.summaryStats.bottom_performers_count }} posts\n- Avg engagement (top): {{ $json.summaryStats.avg_engagement_top }}\n- Avg engagement (bottom): {{ $json.summaryStats.avg_engagement_bottom }}\n- Avg engagement rate (top): {{ $json.summaryStats.avg_engagement_rate_top }}%\n- Avg engagement rate (bottom): {{ $json.summaryStats.avg_engagement_rate_bottom }}%\n- Platforms: {{ $json.summaryStats.platforms_analyzed.join(', ') }}\n- Content types: {{ $json.summaryStats.content_types_analyzed.join(', ') }}\n\n**TOP PERFORMING CONTENT ({{ $json.topPerformers.length }} posts):**\n{% for post in $json.topPerformers %}\n---\nTitle: {{ post.title }}\nPlatform: {{ post.platform }} | Type: {{ post.content_type }}\nEngagement: {{ post.total_engagement }} | Rate: {{ post.engagement_rate }}% | Reach: {{ post.reach }}\nContent: {{ post.content_text }}\n{% endfor %}\n\n**BOTTOM PERFORMING CONTENT ({{ $json.bottomPerformers.length }} posts):**\n{% for post in $json.bottomPerformers %}\n---\nTitle: {{ post.title }}\nPlatform: {{ post.platform }} | Type: {{ post.content_type }}\nEngagement: {{ post.total_engagement }} | Rate: {{ post.engagement_rate }}% | Reach: {{ post.reach }}\nContent: {{ post.content_text }}\n{% endfor %}\n\n**ANALYSIS REQUEST:**\nPlease identify specific language patterns, content structures, themes, and messaging approaches that differentiate top performers from bottom performers. Focus on actionable insights that can be applied to improve future content performance."
+          }
+        ],
+        "temperature": 0.3,
+        "maxTokens": 2000,
+        "options": {}
+      },
+      "id": "aiAnalysis1",
+      "name": "AI Language Pattern Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [1440, 280],
+      "notes": "Uses OpenAI to analyze language patterns in top vs bottom performing content",
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-creds",
+          "name": "OpenAI_API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI analysis response and prepare for database storage\nconst aiResponse = $json.choices?.[0]?.message?.content || $json.message?.content || $json.content;\nconst analysisData = $('Prepare Data for AI Analysis').first().json;\n\nlet parsedInsights;\ntry {\n  // Try to parse JSON from AI response\n  const jsonMatch = aiResponse.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    parsedInsights = JSON.parse(jsonMatch[0]);\n  } else {\n    throw new Error('No JSON found in response');\n  }\n} catch (error) {\n  console.log('Failed to parse AI response as JSON, creating structured fallback:', error);\n  \n  // Create structured fallback if JSON parsing fails\n  parsedInsights = {\n    language_patterns: {\n      top_performers: {\n        insights: ['AI analysis completed but required manual review'],\n        patterns: ['Pattern extraction pending'],\n        recommendations: ['Review raw AI response for insights']\n      },\n      bottom_performers: {\n        insights: ['Anti-pattern analysis completed'],\n        anti_patterns: ['Anti-pattern extraction pending'],\n        avoid: ['Review raw AI response for anti-patterns']\n      }\n    },\n    content_themes: {\n      high_performing_themes: ['Theme analysis pending'],\n      low_performing_themes: ['Theme analysis pending'],\n      recommendations: ['Review full analysis for theme insights']\n    },\n    confidence_scores: {\n      language_patterns: 0.50,\n      content_themes: 0.50,\n      structural_insights: 0.50,\n      platform_specific: 0.50\n    },\n    overall_recommendations: [{\n      recommendation: 'Review full AI analysis response for detailed insights',\n      impact_score: 5.0,\n      confidence: 0.50,\n      implementation: 'Manual review required'\n    }],\n    raw_response: aiResponse\n  };\n}\n\n// Generate insights for database storage\nconst insights = [];\nconst analysisDate = new Date().toISOString().split('T')[0];\nconst periodStart = analysisData.analysisInfo.periodStart;\nconst periodEnd = analysisData.analysisInfo.periodEnd;\n\n// Language patterns insights\nif (parsedInsights.language_patterns?.top_performers?.insights) {\n  parsedInsights.language_patterns.top_performers.insights.forEach((insight, index) => {\n    insights.push({\n      analysis_date: analysisDate,\n      analysis_period_start: periodStart,\n      analysis_period_end: periodEnd,\n      insight_type: 'language_patterns',\n      insight_category: 'top_performers',\n      insight_text: insight,\n      supporting_data: {\n        sample_count: analysisData.topPerformers.length,\n        avg_engagement: analysisData.summaryStats.avg_engagement_top,\n        avg_engagement_rate: analysisData.summaryStats.avg_engagement_rate_top,\n        patterns: parsedInsights.language_patterns.top_performers.patterns || [],\n        recommendations: parsedInsights.language_patterns.top_performers.recommendations || []\n      },\n      confidence_score: parsedInsights.confidence_scores?.language_patterns || 0.75,\n      platform: null, // Cross-platform insight\n      content_samples: analysisData.topPerformers.slice(0, 3), // Top 3 samples\n      recommendations: parsedInsights.language_patterns.top_performers.recommendations?.[index] || 'Apply identified language patterns to future content',\n      impact_score: 8.0,\n      status: 'active'\n    });\n  });\n}\n\nif (parsedInsights.language_patterns?.bottom_performers?.insights) {\n  parsedInsights.language_patterns.bottom_performers.insights.forEach((insight, index) => {\n    insights.push({\n      analysis_date: analysisDate,\n      analysis_period_start: periodStart,\n      analysis_period_end: periodEnd,\n      insight_type: 'language_patterns',\n      insight_category: 'bottom_performers',\n      insight_text: insight,\n      supporting_data: {\n        sample_count: analysisData.bottomPerformers.length,\n        avg_engagement: analysisData.summaryStats.avg_engagement_bottom,\n        avg_engagement_rate: analysisData.summaryStats.avg_engagement_rate_bottom,\n        anti_patterns: parsedInsights.language_patterns.bottom_performers.anti_patterns || [],\n        avoid: parsedInsights.language_patterns.bottom_performers.avoid || []\n      },\n      confidence_score: parsedInsights.confidence_scores?.language_patterns || 0.75,\n      platform: null,\n      content_samples: analysisData.bottomPerformers.slice(0, 3), // Bottom 3 samples\n      recommendations: parsedInsights.language_patterns.bottom_performers.avoid?.[index] || 'Avoid identified anti-patterns in future content',\n      impact_score: 7.0,\n      status: 'active'\n    });\n  });\n}\n\n// Content themes insights\nif (parsedInsights.content_themes?.recommendations) {\n  parsedInsights.content_themes.recommendations.forEach((recommendation, index) => {\n    insights.push({\n      analysis_date: analysisDate,\n      analysis_period_start: periodStart,\n      analysis_period_end: periodEnd,\n      insight_type: 'content_themes',\n      insight_category: 'recommendations',\n      insight_text: `Theme analysis: ${recommendation}`,\n      supporting_data: {\n        high_performing_themes: parsedInsights.content_themes.high_performing_themes || [],\n        low_performing_themes: parsedInsights.content_themes.low_performing_themes || [],\n        platforms_analyzed: analysisData.summaryStats.platforms_analyzed,\n        content_types_analyzed: analysisData.summaryStats.content_types_analyzed\n      },\n      confidence_score: parsedInsights.confidence_scores?.content_themes || 0.75,\n      platform: null,\n      content_samples: [...analysisData.topPerformers.slice(0, 2), ...analysisData.bottomPerformers.slice(0, 1)],\n      recommendations: recommendation,\n      impact_score: 7.5,\n      status: 'active'\n    });\n  });\n}\n\n// Overall recommendations\nif (parsedInsights.overall_recommendations) {\n  parsedInsights.overall_recommendations.forEach(rec => {\n    insights.push({\n      analysis_date: analysisDate,\n      analysis_period_start: periodStart,\n      analysis_period_end: periodEnd,\n      insight_type: 'performance_drivers',\n      insight_category: 'high_impact_recommendations',\n      insight_text: rec.recommendation,\n      supporting_data: {\n        implementation_guide: rec.implementation || 'Implementation details to be determined',\n        total_posts_analyzed: analysisData.summaryStats.total_posts_analyzed,\n        performance_improvement_potential: `${Math.round(((analysisData.summaryStats.avg_engagement_top - analysisData.summaryStats.avg_engagement_bottom) / analysisData.summaryStats.avg_engagement_bottom) * 100)}% engagement improvement possible`\n      },\n      confidence_score: rec.confidence || 0.75,\n      platform: null,\n      content_samples: analysisData.topPerformers.slice(0, 3),\n      recommendations: rec.implementation || 'Implement this recommendation in future content creation',\n      impact_score: rec.impact_score || 8.0,\n      status: 'active'\n    });\n  });\n}\n\nreturn insights.map(insight => ({ json: insight }));"
+      },
+      "id": "processInsights1",
+      "name": "Process AI Insights for Storage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 280],
+      "notes": "Processes AI analysis response and structures insights for database storage"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "brand_insights",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "analysis_date": "={{ $json.analysis_date }}",
+            "analysis_period_start": "={{ $json.analysis_period_start }}",
+            "analysis_period_end": "={{ $json.analysis_period_end }}",
+            "insight_type": "={{ $json.insight_type }}",
+            "insight_category": "={{ $json.insight_category }}",
+            "insight_text": "={{ $json.insight_text }}",
+            "supporting_data": "={{ JSON.stringify($json.supporting_data) }}",
+            "confidence_score": "={{ $json.confidence_score }}",
+            "platform": "={{ $json.platform }}",
+            "content_samples": "={{ JSON.stringify($json.content_samples) }}",
+            "recommendations": "={{ $json.recommendations }}",
+            "impact_score": "={{ $json.impact_score }}",
+            "status": "={{ $json.status }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "storeInsights1",
+      "name": "Store Brand Insights",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1920, 280],
+      "notes": "Stores AI-generated insights in brand_insights table",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "table": "brand_insights",
+        "where": {
+          "conditions": [
+            {
+              "column": "analysis_date",
+              "condition": "equal",
+              "value": "={{ new Date().toISOString().split('T')[0] }}"
+            },
+            {
+              "column": "status",
+              "condition": "equal",
+              "value": "active"
+            }
+          ]
+        },
+        "sort": {
+          "field": "impact_score",
+          "direction": "DESC"
+        },
+        "options": {}
+      },
+      "id": "getInsightsForReport1",
+      "name": "Get Insights for Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2160, 280],
+      "notes": "Retrieves today's insights for email report generation",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate comprehensive email report\nconst insights = $input.all().map(item => item.json);\nconst analysisData = $('Prepare Data for AI Analysis').first().json;\nconst reportDate = new Date().toISOString().split('T')[0];\n\n// Group insights by type\nconst insightsByType = {};\ninsights.forEach(insight => {\n  if (!insightsByType[insight.insight_type]) {\n    insightsByType[insight.insight_type] = [];\n  }\n  insightsByType[insight.insight_type].push(insight);\n});\n\n// Generate HTML email content\nlet emailHTML = `\n<html>\n<head>\n<style>\n  body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n  .header { background: #2c5aa0; color: white; padding: 20px; text-align: center; }\n  .summary { background: #f5f5f5; padding: 15px; margin: 20px 0; border-radius: 8px; }\n  .insight { margin: 15px 0; padding: 15px; border-left: 4px solid #2c5aa0; }\n  .insight-high { border-left-color: #28a745; }\n  .insight-medium { border-left-color: #ffc107; }\n  .insight-low { border-left-color: #dc3545; }\n  .metrics { display: flex; justify-content: space-around; margin: 20px 0; }\n  .metric { text-align: center; padding: 10px; }\n  .metric h3 { margin: 0; font-size: 24px; color: #2c5aa0; }\n  .recommendations { background: #e7f3ff; padding: 15px; margin: 15px 0; border-radius: 8px; }\n  .footer { text-align: center; color: #666; margin-top: 30px; padding: 20px; }\n</style>\n</head>\n<body>\n<div class=\"header\">\n  <h1>🚀 TK Brand Performance Insights</h1>\n  <h2>Weekly Continuous Improvement Report - ${reportDate}</h2>\n</div>\n\n<div class=\"summary\">\n  <h2>📊 Analysis Summary</h2>\n  <div class=\"metrics\">\n    <div class=\"metric\">\n      <h3>${analysisData.summaryStats.total_posts_analyzed}</h3>\n      <p>Posts Analyzed</p>\n    </div>\n    <div class=\"metric\">\n      <h3>${analysisData.summaryStats.top_performers_count}</h3>\n      <p>Top Performers</p>\n    </div>\n    <div class=\"metric\">\n      <h3>${analysisData.summaryStats.bottom_performers_count}</h3>\n      <p>Bottom Performers</p>\n    </div>\n    <div class=\"metric\">\n      <h3>${Math.round(((analysisData.summaryStats.avg_engagement_top - analysisData.summaryStats.avg_engagement_bottom) / Math.max(analysisData.summaryStats.avg_engagement_bottom, 1)) * 100)}%</h3>\n      <p>Performance Gap</p>\n    </div>\n  </div>\n  <p><strong>Analysis Period:</strong> ${new Date(analysisData.analysisInfo.periodStart).toLocaleDateString()} - ${new Date(analysisData.analysisInfo.periodEnd).toLocaleDateString()}</p>\n  <p><strong>Platforms:</strong> ${analysisData.summaryStats.platforms_analyzed.join(', ')}</p>\n  <p><strong>Content Types:</strong> ${analysisData.summaryStats.content_types_analyzed.join(', ')}</p>\n</div>\n\n<h2>🎯 Key Insights & Recommendations</h2>\n`;\n\n// Add insights by type\nObject.entries(insightsByType).forEach(([type, typeInsights]) => {\n  const typeTitle = type.replace('_', ' ').replace(/\\b\\w/g, l => l.toUpperCase());\n  \n  emailHTML += `<h3>📈 ${typeTitle}</h3>`;\n  \n  typeInsights.forEach(insight => {\n    const impactClass = insight.impact_score >= 8 ? 'insight-high' : \n                       insight.impact_score >= 6 ? 'insight-medium' : 'insight-low';\n    \n    emailHTML += `\n    <div class=\"insight ${impactClass}\">\n      <h4>${insight.insight_category.replace('_', ' ').replace(/\\b\\w/g, l => l.toUpperCase())}</h4>\n      <p><strong>Insight:</strong> ${insight.insight_text}</p>\n      <div class=\"recommendations\">\n        <p><strong>💡 Recommendation:</strong> ${insight.recommendations}</p>\n      </div>\n      <p><small><strong>Confidence:</strong> ${Math.round(insight.confidence_score * 100)}% | \n      <strong>Impact Score:</strong> ${insight.impact_score}/10</small></p>\n    </div>`;\n  });\n});\n\n// Add top performing content examples\nif (analysisData.topPerformers.length > 0) {\n  emailHTML += `\n  <h2>🌟 Top Performing Content Examples</h2>`;\n  \n  analysisData.topPerformers.slice(0, 3).forEach((post, index) => {\n    emailHTML += `\n    <div class=\"insight insight-high\">\n      <h4>#${index + 1} - ${post.title}</h4>\n      <p><strong>Platform:</strong> ${post.platform} | <strong>Type:</strong> ${post.content_type}</p>\n      <p><strong>Performance:</strong> ${post.total_engagement} engagements | ${post.engagement_rate}% rate | ${post.reach} reach</p>\n      <p><strong>Content Preview:</strong> ${post.content_text.substring(0, 200)}${post.content_text.length > 200 ? '...' : ''}</p>\n    </div>`;\n  });\n}\n\n// Add action items\nconst highImpactInsights = insights.filter(i => i.impact_score >= 7.5).slice(0, 5);\nif (highImpactInsights.length > 0) {\n  emailHTML += `\n  <h2>🎯 Priority Action Items</h2>\n  <div class=\"recommendations\">\n    <ol>`;\n  \n  highImpactInsights.forEach(insight => {\n    emailHTML += `<li><strong>${insight.insight_type.replace('_', ' ')}:</strong> ${insight.recommendations}</li>`;\n  });\n  \n  emailHTML += `\n    </ol>\n  </div>`;\n}\n\nemailHTML += `\n<div class=\"footer\">\n  <p>📧 This report was automatically generated by the TK Continuous Improvement System</p>\n  <p>For questions or to dive deeper into these insights, contact the Brand Strategy team</p>\n  <p><small>Report generated on ${new Date().toLocaleString()}</small></p>\n</div>\n</body>\n</html>`;\n\n// Generate plain text version\nlet emailText = `TK BRAND PERFORMANCE INSIGHTS\\nWeekly Continuous Improvement Report - ${reportDate}\\n\\n`;\nemailText += `ANALYSIS SUMMARY\\n`;\nemailText += `Posts Analyzed: ${analysisData.summaryStats.total_posts_analyzed}\\n`;\nemailText += `Top Performers: ${analysisData.summaryStats.top_performers_count}\\n`;\nemailText += `Bottom Performers: ${analysisData.summaryStats.bottom_performers_count}\\n`;\nemailText += `Performance Gap: ${Math.round(((analysisData.summaryStats.avg_engagement_top - analysisData.summaryStats.avg_engagement_bottom) / Math.max(analysisData.summaryStats.avg_engagement_bottom, 1)) * 100)}%\\n\\n`;\n\nObject.entries(insightsByType).forEach(([type, typeInsights]) => {\n  const typeTitle = type.replace('_', ' ').toUpperCase();\n  emailText += `${typeTitle}:\\n`;\n  typeInsights.forEach(insight => {\n    emailText += `- ${insight.insight_text}\\n`;\n    emailText += `  Recommendation: ${insight.recommendations}\\n`;\n    emailText += `  Impact: ${insight.impact_score}/10\\n\\n`;\n  });\n});\n\nreturn [{\n  json: {\n    emailSubject: `🚀 TK Brand Insights Report - ${reportDate} | ${insights.length} New Insights`,\n    emailHTML: emailHTML,\n    emailText: emailText,\n    reportDate: reportDate,\n    insightCount: insights.length,\n    highImpactCount: highImpactInsights.length,\n    recipientEmails: [\n      'brand-team@tradekeep.com',\n      'content@tradekeep.com', \n      'marketing@tradekeep.com',\n      'analytics@tradekeep.com'\n    ]\n  }\n}];"
+      },
+      "id": "generateEmailReport1",
+      "name": "Generate Email Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 280],
+      "notes": "Generates comprehensive HTML email report with insights and recommendations"
+    },
+    {
+      "parameters": {
+        "fromEmail": "insights@tradekeep.com",
+        "toEmail": "={{ $json.recipientEmails.join(',') }}",
+        "subject": "={{ $json.emailSubject }}",
+        "emailType": "html",
+        "message": "={{ $json.emailHTML }}",
+        "options": {
+          "attachments": [
+            {
+              "type": "json",
+              "name": "insights-data.json",
+              "content": "={{ JSON.stringify($('Get Insights for Report').all().map(item => item.json), null, 2) }}"
+            }
+          ]
+        }
+      },
+      "id": "sendEmailReport1",
+      "name": "Send Email Report to Team",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2640, 280],
+      "notes": "Sends detailed insights report to the brand team",
+      "credentials": {
+        "smtp": {
+          "id": "email-creds",
+          "name": "TK_Email_SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $credentials.Slack_Webhook.webhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify({ \n  text: `📈 *TK Continuous Improvement Report - ${$json.reportDate}*\\n\\n🔍 *Analysis Completed:*\\n• ${$('Prepare Data for AI Analysis').first().json.summaryStats.total_posts_analyzed} posts analyzed\\n• ${$json.insightCount} insights generated\\n• ${$json.highImpactCount} high-impact recommendations\\n\\n📧 *Report sent to:* ${$json.recipientEmails.join(', ')}\\n\\n🎯 *Next steps:* Review email report for detailed insights and action items`\n}) }}",
+        "options": {}
+      },
+      "id": "notifySlack1",
+      "name": "Notify Team via Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2640, 400],
+      "notes": "Notifies team via Slack that the weekly insights report is ready",
+      "credentials": {
+        "slackWebhook": {
+          "id": "slack-creds",
+          "name": "Slack_Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle case where no performance data is available for analysis\nconst reportDate = new Date().toISOString().split('T')[0];\n\nconst noDataMessage = {\n  emailSubject: `⚠️ TK Brand Insights Report - ${reportDate} | No Analysis Data`,\n  emailHTML: `\n  <html><body>\n  <div style=\"font-family: Arial, sans-serif; padding: 20px;\">\n    <h2>🔍 TK Brand Insights Report - ${reportDate}</h2>\n    <div style=\"background: #fff3cd; padding: 15px; border-radius: 8px; border-left: 4px solid #ffc107;\">\n      <h3>⚠️ No Analysis Data Available</h3>\n      <p>The continuous improvement analysis could not run today because:</p>\n      <ul>\n        <li>No published content with performance metrics found in the last 7 days</li>\n        <li>Insufficient data to calculate top/bottom 10% performers</li>\n      </ul>\n      <p><strong>What to expect:</strong></p>\n      <ul>\n        <li>This is normal for new accounts or periods with low publishing activity</li>\n        <li>Analysis will automatically resume when sufficient data is available</li>\n        <li>Aim for at least 10 published posts per week for meaningful insights</li>\n      </ul>\n    </div>\n    <p><small>Report generated on ${new Date().toLocaleString()}</small></p>\n  </div>\n  </body></html>`,\n  emailText: `TK Brand Insights Report - ${reportDate}\\n\\nNo analysis data available today.\\nNeed at least 10 published posts with metrics for meaningful analysis.\\nAnalysis will resume automatically when sufficient data is available.`,\n  recipientEmails: ['brand-team@tradekeep.com', 'analytics@tradekeep.com']\n};\n\nreturn [{ json: noDataMessage }];"
+      },
+      "id": "handleNoData1",
+      "name": "Handle No Data Available",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 520],
+      "notes": "Handles case when no performance data is available for analysis"
+    },
+    {
+      "parameters": {
+        "fromEmail": "insights@tradekeep.com",
+        "toEmail": "={{ $json.recipientEmails.join(',') }}",
+        "subject": "={{ $json.emailSubject }}",
+        "emailType": "html",
+        "message": "={{ $json.emailHTML }}",
+        "options": {}
+      },
+      "id": "sendNoDataEmail1",
+      "name": "Send No Data Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1440, 520],
+      "notes": "Sends notification when no data is available for analysis",
+      "credentials": {
+        "smtp": {
+          "id": "email-creds",
+          "name": "TK_Email_SMTP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Sunday Analysis Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Performance Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Performance Analysis": {
+      "main": [
+        [
+          {
+            "node": "Get Top/Bottom Performance Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Top/Bottom Performance Data": {
+      "main": [
+        [
+          {
+            "node": "Check If Analysis Data Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If Analysis Data Exists": {
+      "main": [
+        [
+          {
+            "node": "Prepare Data for AI Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle No Data Available",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Data for AI Analysis": {
+      "main": [
+        [
+          {
+            "node": "AI Language Pattern Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Language Pattern Analysis": {
+      "main": [
+        [
+          {
+            "node": "Process AI Insights for Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process AI Insights for Storage": {
+      "main": [
+        [
+          {
+            "node": "Store Brand Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Brand Insights": {
+      "main": [
+        [
+          {
+            "node": "Get Insights for Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Insights for Report": {
+      "main": [
+        [
+          {
+            "node": "Generate Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Email Report": {
+      "main": [
+        [
+          {
+            "node": "Send Email Report to Team",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Team via Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle No Data Available": {
+      "main": [
+        [
+          {
+            "node": "Send No Data Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2025-01-27T22:30:00.000Z",
+      "updatedAt": "2025-01-27T22:30:00.000Z",
+      "id": "continuous-improvement",
+      "name": "Continuous Improvement"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2025-01-27T22:30:00.000Z",
+  "versionId": "1"
+}

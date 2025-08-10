@@ -1,0 +1,20 @@
+flowchart TD
+  DC[Daily Cron]
+  U[Uncollected posts older than 24h]
+  A[Fetch metrics]
+  N[Normalize]
+  M[DB performance_metrics]
+  X[Update publishing_logs metrics_collected]
+  WC[Weekly Cron]
+  G[Aggregate last 7 days]
+  SS[Slack Summary]
+  CSV[Write CSV report]
+
+  DC --> U
+  U --> A
+  A --> N
+  N --> M
+  M --> X
+  WC --> G
+  G --> SS
+  G --> CSV

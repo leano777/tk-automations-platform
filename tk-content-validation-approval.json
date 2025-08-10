@@ -1,0 +1,353 @@
+{
+  "name": "TK Content Validation & Human Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "tk-validation-result",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook1",
+      "name": "Validation Result Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [260, 400],
+      "notes": "Receives validation results from content generation workflow",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract validation data and prepare for decision routing\nconst { validation, enhancedTopic, request_id, formattedContent } = $json;\n\n// Generate unique approval ID\nconst crypto = require('crypto');\nconst approval_id = crypto.randomUUID();\nconst timestamp = new Date().toISOString();\n\n// Prepare approval data structure\nconst approvalData = {\n  approval_id,\n  request_id: request_id || crypto.randomUUID(),\n  content_data: {\n    content: validation.content,\n    formatted: formattedContent || null,\n    topic: enhancedTopic?.originalTopic || 'Unknown',\n    contentType: enhancedTopic?.contentType || 'unknown',\n    platform: enhancedTopic?.platform || 'instagram'\n  },\n  validation_results: {\n    scores: validation.scores,\n    feedback: validation.feedback,\n    approved: validation.approved,\n    overall_score: validation.scores.overall\n  },\n  timestamp,\n  original_data: $json\n};\n\nreturn [{ json: approvalData }];"
+      },
+      "id": "prepare1",
+      "name": "Prepare Approval Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [540, 400],
+      "notes": "Extracts and structures validation data for approval workflow"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "leftValue": "={{ $json.validation_results.approved }}",
+              "operation": "equal",
+              "rightValue": true
+            }
+          ]
+        }
+      },
+      "id": "if1",
+      "name": "Auto-Approval Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [820, 400],
+      "notes": "Routes based on validation: TRUE = auto-approve, FALSE = human approval needed"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "content",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "request_id": "={{ $json.request_id }}",
+            "content_type": "={{ $json.content_data.contentType }}",
+            "title": "={{ $json.content_data.topic }}",
+            "content_text": "={{ $json.content_data.content }}",
+            "content_html": "={{ $json.content_data.formatted ? JSON.stringify($json.content_data.formatted) : null }}",
+            "metadata": "={{ JSON.stringify({ platform: $json.content_data.platform, validation_scores: $json.validation_results.scores }) }}",
+            "ai_model_used": "gpt-4",
+            "quality_score": "={{ $json.validation_results.overall_score }}",
+            "is_final": true
+          }
+        },
+        "options": {}
+      },
+      "id": "dbContent1",
+      "name": "Store Approved Content",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1100, 280],
+      "notes": "Stores auto-approved content in content table",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "approvals",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "content_id": "={{ $('Store Approved Content').item.json.id }}",
+            "request_id": "={{ $json.request_id }}",
+            "approver_id": "system_auto_approval",
+            "approver_email": "system@tradekeep.com",
+            "approval_status": "approved",
+            "approval_level": 1,
+            "comments": "Auto-approved based on validation score: {{ $json.validation_results.overall_score }}/10",
+            "approved_at": "{{ new Date().toISOString() }}",
+            "notification_sent": true
+          }
+        },
+        "options": {}
+      },
+      "id": "dbApproval1",
+      "name": "Record Auto-Approval",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1380, 280],
+      "notes": "Records auto-approval in approvals table with auto_approved = true",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare Slack message for human approval\nconst { content_data, validation_results, approval_id, request_id } = $json;\n\n// Format validation feedback for Slack\nconst feedbackText = validation_results.feedback.length > 0 \n  ? validation_results.feedback.map(f => `• ${f}`).join('\\n')\n  : 'No specific feedback provided';\n\n// Create approval buttons with callback data\nconst approveCallbackData = JSON.stringify({\n  action: 'approve',\n  approval_id,\n  request_id,\n  timestamp: new Date().toISOString()\n});\n\nconst regenerateCallbackData = JSON.stringify({\n  action: 'regenerate',\n  approval_id,\n  request_id,\n  feedback: validation_results.feedback,\n  original_topic: content_data.topic,\n  content_type: content_data.contentType,\n  platform: content_data.platform,\n  timestamp: new Date().toISOString()\n});\n\nconst slackMessage = {\n  channel: \"#content-approval\",\n  text: \"Content Needs Human Approval\",\n  blocks: [\n    {\n      type: \"header\",\n      text: {\n        type: \"plain_text\",\n        text: \"🔍 Content Validation Required\"\n      }\n    },\n    {\n      type: \"section\",\n      fields: [\n        {\n          type: \"mrkdwn\",\n          text: `*Topic:* ${content_data.topic}`\n        },\n        {\n          type: \"mrkdwn\",\n          text: `*Type:* ${content_data.contentType}`\n        },\n        {\n          type: \"mrkdwn\",\n          text: `*Platform:* ${content_data.platform}`\n        },\n        {\n          type: \"mrkdwn\",\n          text: `*Validation Score:* ${validation_results.overall_score}/10`\n        }\n      ]\n    },\n    {\n      type: \"section\",\n      text: {\n        type: \"mrkdwn\",\n        text: `*Generated Content:*\\n\\`\\`\\`${content_data.content.substring(0, 500)}${content_data.content.length > 500 ? '...' : ''}\\`\\`\\``\n      }\n    },\n    {\n      type: \"section\",\n      text: {\n        type: \"mrkdwn\",\n        text: `*Validation Feedback:*\\n${feedbackText}`\n      }\n    },\n    {\n      type: \"divider\"\n    },\n    {\n      type: \"actions\",\n      elements: [\n        {\n          type: \"button\",\n          text: {\n            type: \"plain_text\",\n            text: \"✅ Approve Anyway\"\n          },\n          style: \"primary\",\n          action_id: \"approve_content\",\n          value: approveCallbackData\n        },\n        {\n          type: \"button\",\n          text: {\n            type: \"plain_text\",\n            text: \"🔄 Regenerate\"\n          },\n          style: \"danger\",\n          action_id: \"regenerate_content\", \n          value: regenerateCallbackData\n        }\n      ]\n    }\n  ]\n};\n\nreturn [{ json: { ...$json, slack_message: slackMessage } }];"
+      },
+      "id": "slackPrep1",
+      "name": "Prepare Slack Approval Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 520],
+      "notes": "Prepares Slack message with approval buttons for human review"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": "C06H7RQJK8M",
+        "text": "={{ $json.slack_message.text }}",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "blocks",
+              "blocks": "={{ JSON.stringify($json.slack_message.blocks) }}"
+            }
+          ]
+        },
+        "otherOptions": {}
+      },
+      "id": "slack1",
+      "name": "Send Slack Approval Request",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1380, 520],
+      "notes": "Sends Slack message with Approve/Regenerate buttons",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "slack-oauth-creds",
+          "name": "Slack OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "content",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "request_id": "={{ $json.request_id }}",
+            "content_type": "={{ $json.content_data.contentType }}",
+            "title": "={{ $json.content_data.topic }}",
+            "content_text": "={{ $json.content_data.content }}",
+            "content_html": "={{ $json.content_data.formatted ? JSON.stringify($json.content_data.formatted) : null }}",
+            "metadata": "={{ JSON.stringify({ platform: $json.content_data.platform, validation_scores: $json.validation_results.scores, needs_approval: true }) }}",
+            "ai_model_used": "gpt-4",
+            "quality_score": "={{ $json.validation_results.overall_score }}",
+            "is_final": false
+          }
+        },
+        "options": {}
+      },
+      "id": "dbContent2",
+      "name": "Store Pending Content",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1660, 520],
+      "notes": "Stores content pending approval in content table",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "approvals",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "content_id": "={{ $('Store Pending Content').item.json.id }}",
+            "request_id": "={{ $json.request_id }}",
+            "approver_id": "human_reviewer",
+            "approver_email": "approval@tradekeep.com",
+            "approval_status": "needs_revision",
+            "approval_level": 1,
+            "comments": "{{ JSON.stringify($json.validation_results.feedback) }}",
+            "notification_sent": true,
+            "approval_token": "{{ $json.approval_id }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "dbApproval2",
+      "name": "Record Pending Approval",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [1940, 520],
+      "notes": "Records approval request with needs_revision status and validator feedback"
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ { success: true, status: 'auto_approved', content_id: $('Store Approved Content').item.json.id, approval_id: $('Record Auto-Approval').item.json.id, message: 'Content automatically approved and ready for publishing' } }}",
+        "responseCode": 200,
+        "options": {}
+      },
+      "id": "respond1",
+      "name": "Auto-Approval Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1660, 280],
+      "notes": "Returns success response for auto-approved content"
+    },
+    {
+      "parameters": {
+        "responseBody": "={{ { success: true, status: 'pending_human_approval', content_id: $('Store Pending Content').item.json.id, approval_id: $('Record Pending Approval').item.json.id, slack_message_sent: true, message: 'Content sent for human approval via Slack' } }}",
+        "responseCode": 202,
+        "options": {}
+      },
+      "id": "respond2", 
+      "name": "Pending Approval Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2220, 520],
+      "notes": "Returns pending response when human approval is needed"
+    }
+  ],
+  "connections": {
+    "Validation Result Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Approval Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Approval Data": {
+      "main": [
+        [
+          {
+            "node": "Auto-Approval Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-Approval Check": {
+      "main": [
+        [
+          {
+            "node": "Store Approved Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Slack Approval Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Approved Content": {
+      "main": [
+        [
+          {
+            "node": "Record Auto-Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Auto-Approval": {
+      "main": [
+        [
+          {
+            "node": "Auto-Approval Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Approval Message": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack Approval Request": {
+      "main": [
+        [
+          {
+            "node": "Store Pending Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Pending Content": {
+      "main": [
+        [
+          {
+            "node": "Record Pending Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Pending Approval": {
+      "main": [
+        [
+          {
+            "node": "Pending Approval Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "staticData": {}
+}

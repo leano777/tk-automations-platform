@@ -77,22 +77,28 @@
     },
     {
       "parameters": {
-        "conditions": {
-          "boolean": [
+        "url": "https://your-n8n-instance.com/webhook/tk-validation-result",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
             {
-              "leftValue": "={{ $json.validation.approved }}",
-              "operation": "equal",
-              "rightValue": true
+              "name": "Content-Type",
+              "value": "application/json"
             }
           ]
-        }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
       },
-      "id": "if1",
-      "name": "Content Approval Check",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 1,
+      "id": "validationCall1",
+      "name": "Call Validation Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
       "position": [1660, 400],
-      "notes": "Routes based on validation: TRUE = format for publishing, FALSE = needs revision"
+      "notes": "Calls the separate validation & approval workflow via webhook"
     },
     {
       "parameters": {
@@ -192,25 +198,18 @@
       "main": [
         [
           {
-            "node": "Content Approval Check",
+            "node": "Call Validation Workflow",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Content Approval Check": {
+    "Call Validation Workflow": {
       "main": [
         [
           {
-            "node": "TK Content Formatter",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Revision Required",
+            "node": "Success Response",
             "type": "main",
             "index": 0
           }

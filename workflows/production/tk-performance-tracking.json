@@ -1,0 +1,528 @@
+{
+  "name": "TK Performance Tracking - Daily Metrics Collection",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "cronTrigger1",
+      "name": "Daily Performance Collection Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [260, 400],
+      "notes": "Triggers daily at 8 AM to collect performance metrics",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "table": "publishing_logs",
+        "where": {
+          "conditions": [
+            {
+              "column": "metrics_collected",
+              "condition": "equal",
+              "value": false
+            },
+            {
+              "column": "publish_status",
+              "condition": "equal",
+              "value": "published"
+            },
+            {
+              "column": "published_at",
+              "condition": "dateTimeBefore",
+              "value": "{{ $now.minus({hours: 24}).toISO() }}"
+            }
+          ]
+        },
+        "sort": {
+          "field": "published_at",
+          "direction": "ASC"
+        },
+        "limit": 50
+      },
+      "id": "getUnprocessedLogs1",
+      "name": "Get Published Posts Needing Metrics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [480, 400],
+      "notes": "Retrieves published posts from last 24+ hours that haven't had metrics collected yet",
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "leftValue": "={{ $json.length || 0 }}",
+              "operation": "larger",
+              "rightValue": 0
+            }
+          ]
+        }
+      },
+      "id": "checkHasRecords1",
+      "name": "Check If Posts Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [720, 400],
+      "notes": "Only proceed if there are posts to process"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Platform-specific metrics collection logic\nfunction getMetricsForPlatform(platform, platformPostId, publishingLog) {\n  const platformLower = platform.toLowerCase();\n  \n  // Return platform-specific API call configuration\n  switch (platformLower) {\n    case 'instagram':\n      return {\n        platform: 'instagram',\n        apiEndpoint: `https://graph.facebook.com/v18.0/${platformPostId}/insights`,\n        metrics: ['likes', 'comments', 'shares', 'reach', 'impressions', 'saves'],\n        auth: 'Meta_API',\n        apiCall: {\n          method: 'GET',\n          url: `https://graph.facebook.com/v18.0/${platformPostId}?fields=like_count,comments_count,share_count&access_token={{$credentials.Meta_API.accessToken}}`,\n          insightsUrl: `https://graph.facebook.com/v18.0/${platformPostId}/insights?metric=impressions,reach,saves&access_token={{$credentials.Meta_API.accessToken}}`\n        }\n      };\n    \n    case 'twitter':\n      return {\n        platform: 'twitter',\n        apiEndpoint: `https://api.twitter.com/2/tweets/${platformPostId}`,\n        metrics: ['retweet_count', 'like_count', 'reply_count', 'quote_count', 'impression_count'],\n        auth: 'Twitter_API',\n        apiCall: {\n          method: 'GET',\n          url: `https://api.twitter.com/2/tweets/${platformPostId}?tweet.fields=public_metrics,non_public_metrics&expansions=author_id`,\n          headers: {\n            'Authorization': 'Bearer {{$credentials.Twitter_API.bearerToken}}'\n          }\n        }\n      };\n    \n    case 'linkedin':\n      return {\n        platform: 'linkedin',\n        apiEndpoint: `https://api.linkedin.com/v2/socialActions/${platformPostId}/statistics`,\n        metrics: ['likes', 'comments', 'shares', 'clicks', 'impressions'],\n        auth: 'LinkedIn_API',\n        apiCall: {\n          method: 'GET',\n          url: `https://api.linkedin.com/v2/socialActions/${platformPostId}?projection=(likes,comments,shares)`,\n          headers: {\n            'Authorization': 'Bearer {{$credentials.LinkedIn_API.accessToken}}'\n          }\n        }\n      };\n    \n    case 'facebook':\n      return {\n        platform: 'facebook',\n        apiEndpoint: `https://graph.facebook.com/v18.0/${platformPostId}/insights`,\n        metrics: ['likes', 'comments', 'shares', 'reactions', 'reach', 'impressions'],\n        auth: 'Meta_API',\n        apiCall: {\n          method: 'GET',\n          url: `https://graph.facebook.com/v18.0/${platformPostId}?fields=likes.summary(true),comments.summary(true),shares&access_token={{$credentials.Meta_API.accessToken}}`,\n          insightsUrl: `https://graph.facebook.com/v18.0/${platformPostId}/insights?metric=post_impressions,post_engaged_users&access_token={{$credentials.Meta_API.accessToken}}`\n        }\n      };\n    \n    default:\n      return {\n        platform: 'generic',\n        error: 'Unsupported platform for metrics collection',\n        metrics: []\n      };\n  }\n}\n\n// Process each publishing log record\nconst publishingLogs = $input.all();\nconst processedLogs = publishingLogs.map(item => {\n  const log = item.json;\n  const metricsConfig = getMetricsForPlatform(log.platform, log.platform_post_id, log);\n  \n  return {\n    json: {\n      ...log,\n      metricsConfig,\n      needsProcessing: !!log.platform_post_id && metricsConfig.platform !== 'generic'\n    }\n  };\n});\n\nreturn processedLogs;"
+      },
+      "id": "prepareMetricsCollection1",
+      "name": "Prepare Platform Metrics Collection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 280],
+      "notes": "Prepares platform-specific API calls for metrics collection",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "leftValue": "={{ $json.needsProcessing }}",
+              "operation": "equal",
+              "rightValue": true
+            }
+          ]
+        }
+      },
+      "id": "filterProcessable1",
+      "name": "Filter Processable Posts",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1200, 280],
+      "notes": "Only process posts that have valid platform post IDs"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.metricsConfig.apiCall.url }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.metricsConfig.apiCall.headers?.Authorization || 'Bearer ' + $credentials[$$json.metricsConfig.auth].accessToken }}"
+            },
+            {
+              "name": "User-Agent",
+              "value": "TK-Performance-Tracker/1.0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "retry": {
+            "enabled": true,
+            "maxRetries": 3
+          }
+        }
+      },
+      "id": "collectPlatformMetrics1",
+      "name": "Collect Platform Metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1440, 280],
+      "notes": "Makes API call to platform to collect engagement metrics",
+      "notesInFlow": true,
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse platform metrics and normalize data structure\nfunction parseInstagramMetrics(response, publishingLog) {\n  const metrics = [];\n  const data = response.data || response;\n  const measurement_date = new Date().toISOString();\n  \n  // Basic engagement metrics\n  if (data.like_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'likes',\n      metric_value: data.like_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'instagram',\n      source: 'platform_api',\n      additional_data: { raw_response: data }\n    });\n  }\n  \n  if (data.comments_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'comments',\n      metric_value: data.comments_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'instagram',\n      source: 'platform_api'\n    });\n  }\n  \n  if (data.share_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'shares',\n      metric_value: data.share_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'instagram',\n      source: 'platform_api'\n    });\n  }\n  \n  return metrics;\n}\n\nfunction parseTwitterMetrics(response, publishingLog) {\n  const metrics = [];\n  const data = response.data?.[0] || response.data || response;\n  const measurement_date = new Date().toISOString();\n  \n  if (data.public_metrics) {\n    const publicMetrics = data.public_metrics;\n    \n    // Map Twitter metrics to our standard format\n    const metricMappings = {\n      'like_count': 'likes',\n      'retweet_count': 'retweets',\n      'reply_count': 'replies',\n      'quote_count': 'quotes'\n    };\n    \n    Object.entries(metricMappings).forEach(([twitterField, ourField]) => {\n      if (publicMetrics[twitterField] !== undefined) {\n        metrics.push({\n          content_id: publishingLog.content_id,\n          publishing_log_id: publishingLog.id,\n          metric_type: 'engagement',\n          metric_name: ourField,\n          metric_value: publicMetrics[twitterField],\n          metric_unit: 'count',\n          measurement_date,\n          platform: 'twitter',\n          source: 'platform_api'\n        });\n      }\n    });\n  }\n  \n  if (data.non_public_metrics?.impression_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'reach',\n      metric_name: 'impressions',\n      metric_value: data.non_public_metrics.impression_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'twitter',\n      source: 'platform_api'\n    });\n  }\n  \n  return metrics;\n}\n\nfunction parseLinkedInMetrics(response, publishingLog) {\n  const metrics = [];\n  const measurement_date = new Date().toISOString();\n  \n  // LinkedIn API structure varies, adapt as needed\n  const data = response.elements?.[0] || response;\n  \n  if (data.likes !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'likes',\n      metric_value: data.likes,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'linkedin',\n      source: 'platform_api'\n    });\n  }\n  \n  if (data.comments !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'comments',\n      metric_value: data.comments,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'linkedin',\n      source: 'platform_api'\n    });\n  }\n  \n  if (data.shares !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'shares',\n      metric_value: data.shares,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'linkedin',\n      source: 'platform_api'\n    });\n  }\n  \n  return metrics;\n}\n\nfunction parseFacebookMetrics(response, publishingLog) {\n  const metrics = [];\n  const measurement_date = new Date().toISOString();\n  \n  // Facebook Graph API response structure\n  if (response.likes?.summary?.total_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'likes',\n      metric_value: response.likes.summary.total_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'facebook',\n      source: 'platform_api'\n    });\n  }\n  \n  if (response.comments?.summary?.total_count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'comments',\n      metric_value: response.comments.summary.total_count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'facebook',\n      source: 'platform_api'\n    });\n  }\n  \n  if (response.shares?.count !== undefined) {\n    metrics.push({\n      content_id: publishingLog.content_id,\n      publishing_log_id: publishingLog.id,\n      metric_type: 'engagement',\n      metric_name: 'shares',\n      metric_value: response.shares.count,\n      metric_unit: 'count',\n      measurement_date,\n      platform: 'facebook',\n      source: 'platform_api'\n    });\n  }\n  \n  return metrics;\n}\n\n// Get publishing log data from previous node\nconst publishingLog = $('Filter Processable Posts').first().json;\nconst apiResponse = $json;\n\n// Handle API errors\nif (!apiResponse || apiResponse.error) {\n  console.log(`API Error for ${publishingLog.platform} post ${publishingLog.platform_post_id}:`, apiResponse?.error);\n  return [{\n    json: {\n      publishingLog,\n      metrics: [],\n      error: apiResponse?.error || 'No response from API',\n      success: false\n    }\n  }];\n}\n\n// Parse metrics based on platform\nlet parsedMetrics = [];\nconst platform = publishingLog.platform.toLowerCase();\n\nswitch (platform) {\n  case 'instagram':\n    parsedMetrics = parseInstagramMetrics(apiResponse, publishingLog);\n    break;\n  case 'twitter':\n    parsedMetrics = parseTwitterMetrics(apiResponse, publishingLog);\n    break;\n  case 'linkedin':\n    parsedMetrics = parseLinkedInMetrics(apiResponse, publishingLog);\n    break;\n  case 'facebook':\n    parsedMetrics = parseFacebookMetrics(apiResponse, publishingLog);\n    break;\n  default:\n    console.log(`Unsupported platform: ${platform}`);\n    parsedMetrics = [];\n}\n\nreturn [{\n  json: {\n    publishingLog,\n    metrics: parsedMetrics,\n    success: parsedMetrics.length > 0,\n    platform\n  }\n}];"
+      },
+      "id": "parseMetrics1",
+      "name": "Parse Platform Metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 280],
+      "notes": "Parses API response and normalizes metrics data structure",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "leftValue": "={{ $json.success }}",
+              "operation": "equal",
+              "rightValue": true
+            }
+          ]
+        }
+      },
+      "id": "checkMetricsSuccess1",
+      "name": "Check If Metrics Retrieved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1920, 280],
+      "notes": "Only store metrics if successfully retrieved"
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "performance_metrics",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "content_id": "={{ $json.content_id }}",
+            "publishing_log_id": "={{ $json.publishing_log_id }}",
+            "metric_type": "={{ $json.metric_type }}",
+            "metric_name": "={{ $json.metric_name }}",
+            "metric_value": "={{ $json.metric_value }}",
+            "metric_unit": "={{ $json.metric_unit }}",
+            "measurement_date": "={{ $json.measurement_date }}",
+            "platform": "={{ $json.platform }}",
+            "source": "={{ $json.source }}",
+            "additional_data": "={{ JSON.stringify($json.additional_data || {}) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "storeMetrics1",
+      "name": "Store Performance Metrics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2160, 160],
+      "notes": "Inserts each metric into performance_metrics table",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "publishing_logs",
+        "where": {
+          "conditions": [
+            {
+              "column": "id",
+              "condition": "equal",
+              "value": "={{ $json.publishingLog.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "values": {
+            "metrics_collected": true,
+            "updated_at": "{{ $now.toISO() }}"
+          }
+        }
+      },
+      "id": "markAsCollected1",
+      "name": "Mark as Metrics Collected",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [2400, 160],
+      "notes": "Updates publishing_logs to mark metrics as collected",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "weeklyReportTrigger1",
+      "name": "Weekly Report Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [260, 680],
+      "notes": "Triggers weekly on Mondays at 9 AM for performance summary",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate weekly aggregated performance metrics\nconst weekAgo = new Date();\nweekAgo.setDate(weekAgo.getDate() - 7);\n\nconst sqlQuery = `\nSELECT \n  p.platform,\n  pm.metric_type,\n  pm.metric_name,\n  COUNT(*) as post_count,\n  SUM(pm.metric_value) as total_value,\n  AVG(pm.metric_value) as avg_value,\n  MAX(pm.metric_value) as max_value,\n  MIN(pm.metric_value) as min_value\nFROM performance_metrics pm\nJOIN publishing_logs pl ON pm.publishing_log_id = pl.id\nJOIN content c ON pm.content_id = c.id\nWHERE pm.measurement_date >= '${weekAgo.toISOString()}'\nGROUP BY p.platform, pm.metric_type, pm.metric_name\nORDER BY p.platform, pm.metric_type, pm.metric_name;\n`;\n\nreturn [{\n  json: {\n    weeklyReportQuery: sqlQuery,\n    weekStart: weekAgo.toISOString(),\n    weekEnd: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "prepareWeeklyQuery1",
+      "name": "Prepare Weekly Analytics Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 680],
+      "notes": "Builds SQL query for weekly performance aggregation"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.weeklyReportQuery }}",
+        "options": {}
+      },
+      "id": "runWeeklyAnalytics1",
+      "name": "Run Weekly Analytics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [720, 680],
+      "notes": "Executes weekly performance aggregation query",
+      "credentials": {
+        "postgres": {
+          "id": "postgres-creds",
+          "name": "Automation_DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate weekly performance report\nconst analyticsData = $input.all().map(item => item.json);\nconst reportDate = new Date().toISOString().split('T')[0];\n\n// Group metrics by platform\nconst platformSummary = {};\nanalyticsData.forEach(row => {\n  if (!platformSummary[row.platform]) {\n    platformSummary[row.platform] = {\n      platform: row.platform,\n      postCount: 0,\n      metrics: {}\n    };\n  }\n  \n  platformSummary[row.platform].postCount += row.post_count;\n  \n  if (!platformSummary[row.platform].metrics[row.metric_name]) {\n    platformSummary[row.platform].metrics[row.metric_name] = {\n      total: 0,\n      avg: 0,\n      max: 0\n    };\n  }\n  \n  platformSummary[row.platform].metrics[row.metric_name].total += row.total_value;\n  platformSummary[row.platform].metrics[row.metric_name].avg = row.avg_value;\n  platformSummary[row.platform].metrics[row.metric_name].max = Math.max(\n    platformSummary[row.platform].metrics[row.metric_name].max,\n    row.max_value\n  );\n});\n\n// Generate Slack message\nlet slackMessage = `📊 **TK Weekly Performance Report** - ${reportDate}\\n\\n`;\n\nlet totalPosts = 0;\nlet totalEngagement = 0;\n\nObject.values(platformSummary).forEach(platform => {\n  totalPosts += platform.postCount;\n  slackMessage += `**${platform.platform.toUpperCase()}**\\n`;\n  slackMessage += `• Posts: ${platform.postCount}\\n`;\n  \n  Object.entries(platform.metrics).forEach(([metricName, data]) => {\n    if (['likes', 'comments', 'shares', 'retweets'].includes(metricName)) {\n      totalEngagement += data.total;\n    }\n    slackMessage += `• ${metricName}: ${data.total} total (avg: ${Math.round(data.avg)}, max: ${data.max})\\n`;\n  });\n  slackMessage += '\\n';\n});\n\nslackMessage += `**WEEK SUMMARY**\\n`;\nslackMessage += `• Total Posts: ${totalPosts}\\n`;\nslackMessage += `• Total Engagement: ${totalEngagement}\\n`;\nslackMessage += `• Avg Engagement per Post: ${totalPosts > 0 ? Math.round(totalEngagement / totalPosts) : 0}\\n\\n`;\nslackMessage += `📈 Detailed metrics saved to /docs/metrics/weekly-report-${reportDate}.csv`;\n\n// Generate CSV data\nlet csvContent = 'Date,Platform,Metric,Posts,Total,Average,Maximum\\n';\nanalyticsData.forEach(row => {\n  csvContent += `${reportDate},${row.platform},${row.metric_name},${row.post_count},${row.total_value},${row.avg_value},${row.max_value}\\n`;\n});\n\nreturn [{\n  json: {\n    slackMessage,\n    csvContent,\n    csvFileName: `weekly-report-${reportDate}.csv`,\n    reportSummary: {\n      totalPosts,\n      totalEngagement,\n      avgEngagementPerPost: totalPosts > 0 ? Math.round(totalEngagement / totalPosts) : 0,\n      platformBreakdown: platformSummary\n    }\n  }\n}];"
+      },
+      "id": "generateWeeklyReport1",
+      "name": "Generate Weekly Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 680],
+      "notes": "Generates formatted weekly performance report and CSV data",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "url": "={{ $credentials.Slack_Webhook.webhookUrl }}",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.slackMessage }) }}",
+        "options": {}
+      },
+      "id": "postToSlack1",
+      "name": "Post Weekly Summary to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1200, 600],
+      "notes": "Posts weekly performance summary to Slack channel",
+      "credentials": {
+        "slackWebhook": {
+          "id": "slack-creds",
+          "name": "Slack_Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "command": "mkdir -p /docs/metrics && echo '{{ $json.csvContent }}' > '/docs/metrics/{{ $json.csvFileName }}'",
+        "options": {}
+      },
+      "id": "saveCSVReport1",
+      "name": "Save CSV Report to /docs/metrics",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1200, 760],
+      "notes": "Saves detailed CSV report to /docs/metrics directory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error handling and logging for failed metrics collection\nconst failedLog = $('Check If Metrics Retrieved').last()?.json;\nif (!failedLog || failedLog.success) {\n  // No error to handle\n  return [];\n}\n\nconst errorLog = {\n  publishingLogId: failedLog.publishingLog?.id,\n  platform: failedLog.platform,\n  error: failedLog.error,\n  timestamp: new Date().toISOString(),\n  postId: failedLog.publishingLog?.platform_post_id\n};\n\nconsole.log('Metrics collection failed:', errorLog);\n\n// Store error for later retry or manual review\nreturn [{\n  json: {\n    error: errorLog,\n    shouldRetry: true,\n    retryAfter: new Date(Date.now() + 60 * 60 * 1000).toISOString() // Retry in 1 hour\n  }\n}];"
+      },
+      "id": "handleErrors1",
+      "name": "Handle Collection Errors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2160, 400],
+      "notes": "Handles and logs failed metrics collection attempts"
+    }
+  ],
+  "connections": {
+    "Daily Performance Collection Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Published Posts Needing Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Published Posts Needing Metrics": {
+      "main": [
+        [
+          {
+            "node": "Check If Posts Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If Posts Found": {
+      "main": [
+        [
+          {
+            "node": "Prepare Platform Metrics Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Platform Metrics Collection": {
+      "main": [
+        [
+          {
+            "node": "Filter Processable Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Processable Posts": {
+      "main": [
+        [
+          {
+            "node": "Collect Platform Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Platform Metrics": {
+      "main": [
+        [
+          {
+            "node": "Parse Platform Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Platform Metrics": {
+      "main": [
+        [
+          {
+            "node": "Check If Metrics Retrieved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If Metrics Retrieved": {
+      "main": [
+        [
+          {
+            "node": "Store Performance Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Collection Errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Performance Metrics": {
+      "main": [
+        [
+          {
+            "node": "Mark as Metrics Collected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Report Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Weekly Analytics Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Weekly Analytics Query": {
+      "main": [
+        [
+          {
+            "node": "Run Weekly Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Weekly Analytics": {
+      "main": [
+        [
+          {
+            "node": "Generate Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Weekly Report": {
+      "main": [
+        [
+          {
+            "node": "Post Weekly Summary to Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save CSV Report to /docs/metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2025-01-27T22:30:00.000Z",
+      "updatedAt": "2025-01-27T22:30:00.000Z",
+      "id": "performance-tracking",
+      "name": "Performance Tracking"
+    }
+  ],
+  "triggerCount": 2,
+  "updatedAt": "2025-01-27T22:30:00.000Z",
+  "versionId": "1"
+}
